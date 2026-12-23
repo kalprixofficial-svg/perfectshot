@@ -1,0 +1,33 @@
+name: Build app
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Test and build
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Publish the installable app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk PerfectShot.apk
+          gh release create "build-${{ github.run_number }}" PerfectShot.apk \
+            --target "${{ github.sha }}" \
+            --title "PerfectShot test build ${{ github.run_number }}" \
+            --notes "Tap PerfectShot.apk below on your phone to install."
