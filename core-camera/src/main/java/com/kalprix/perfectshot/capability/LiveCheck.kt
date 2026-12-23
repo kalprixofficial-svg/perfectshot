@@ -74,7 +74,7 @@ class LiveCheck(context: Context) {
             }
 
             send(frames = 20) {}
-            judge("Live picture", "frames", if (eye.seen) "frames arriving" else "nothing", eye.seen)
+            judge("Live picture", "", if (eye.seen) "Frames are arriving" else "No frames arrived", eye.seen)
 
             val iso = lens.iso
             val shutter = lens.shutterNs
@@ -159,7 +159,7 @@ class LiveCheck(context: Context) {
                 skip("Exposure compensation", "This lens does not offer it")
             }
         } catch (e: TimeoutCancellationException) {
-            judge("Camera responds", "an answer", "no answer in time", false)
+            judge("Camera responds", "", "No answer in time", false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -170,7 +170,7 @@ class LiveCheck(context: Context) {
                 is CameraAccessException, is IllegalArgumentException, is IllegalStateException -> "refused by the phone"
                 else -> "failed (${e.javaClass.simpleName})"
             }
-            judge("Camera opens", "open", why, false)
+            judge("Camera opens", "", why.replaceFirstChar(Char::uppercase), false)
         } finally {
             device?.close()
             reader?.close()

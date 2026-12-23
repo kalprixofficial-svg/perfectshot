@@ -119,7 +119,7 @@ fun liveSections(results: List<LiveResult>, lenses: List<CameraCapabilities>): L
             rows.map {
                 ReportRow(
                     it.setting,
-                    if (it.outcome == Outcome.SKIPPED) it.reported else "asked ${it.asked}, camera did ${it.reported}",
+                    if (it.asked.isEmpty()) it.reported else "asked ${it.asked}, camera did ${it.reported}",
                     when (it.outcome) {
                         Outcome.PASSED -> true
                         Outcome.FAILED -> false
