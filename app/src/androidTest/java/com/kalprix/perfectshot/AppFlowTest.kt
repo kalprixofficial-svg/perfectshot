@@ -69,6 +69,12 @@ class AppFlowTest {
             assertTrue(phone.wait(Until.hasObject(By.desc("Take photo")), 60_000))
             Thread.sleep(8000)
             picture("1-live")
+            // Look around the virtual room.
+            for ((name, turn) in listOf("a" to "0:60:0", "b" to "0:120:0", "c" to "0:180:0", "d" to "0:-60:0", "e" to "0:-120:0")) {
+                File(instrumentation.targetContext.getExternalFilesDir(null), "turn").writeText(turn)
+                Thread.sleep(7000)
+                picture("look-$name")
+            }
             takePhoto()
             picture("2-after-photo")
 
