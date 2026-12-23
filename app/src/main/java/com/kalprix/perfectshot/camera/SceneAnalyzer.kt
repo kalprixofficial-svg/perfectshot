@@ -31,7 +31,8 @@ class SceneAnalyzer(
     private val uprightTurn: () -> Int,
     private val onFrame: (SceneFrame) -> Unit,
 ) : ImageAnalysis.Analyzer {
-    private val detector = SubjectDetector()
+    private val detector get() = SubjectDetector.shared
+    private var started = false
     private var lastAt = 0L
     private var failures = 0
 
@@ -42,6 +43,9 @@ class SceneAnalyzer(
             val media = frame.image
             if (media == null || now - lastAt < MIN_FRAME_GAP_MS) return
             lastAt = now
+
+            if (!started) detector.startFresh()
+            started = true
 
             val turn = uprightTurn()
             val crop = frame.cropRect
@@ -70,8 +74,6 @@ class SceneAnalyzer(
             onFrame(SceneFrame(found, light))
         }
     }
-
-    fun close() = detector.close()
 
     private fun measureLight(frame: ImageProxy, mapper: FrameMapper): LightMap {
         val plane = frame.planes[0]

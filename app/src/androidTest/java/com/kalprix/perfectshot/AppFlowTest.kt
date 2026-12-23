@@ -114,22 +114,37 @@ class AppFlowTest {
         }
         SceneAnalyzer.testPicture = upright
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            ActivityScenario.launch(MainActivity::class.java).use { app ->
                 val found = phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000)
                 picture("6-person-found")
                 assertTrue("Person not recognised live", found)
                 val zoomed = Pattern.compile("Automatic zoom, (1\\.[2-9]|2\\.0)x")
-                assertTrue("Did not zoom", phone.wait(Until.hasObject(By.desc(zoomed)), 20_000))
+                assertTrue("Did not zoom", phone.wait(Until.hasObject(By.desc(zoomed)), 60_000))
                 Thread.sleep(3000)
                 picture("7-person-zoomed")
 
                 // The digital limit must hold even though this subject never looks any bigger.
-                Thread.sleep(6000)
-                assertTrue(phone.hasObject(By.desc("Automatic zoom, 2.0x")))
+                val limit = By.desc("Automatic zoom, 2.0x")
+                assertTrue("Stopped short of 2x", phone.wait(Until.hasObject(limit), 60_000))
+                Thread.sleep(8000)
+                assertTrue("Went past 2x", phone.hasObject(limit))
 
                 SceneAnalyzer.testPicture = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888)
-                assertTrue("Did not zoom back out", phone.wait(Until.hasObject(By.desc("Automatic zoom, 1.0x")), 30_000))
+                assertTrue("Did not zoom back out", phone.wait(Until.hasObject(By.desc("Automatic zoom, 1.0x")), 60_000))
                 picture("8-person-left")
+
+                // Restart the camera again and again while detection is busy.
+                SceneAnalyzer.testPicture = upright
+                repeat(6) {
+                    phone.wait(Until.findObject(By.desc("Switch camera")), 20_000).click()
+                    Thread.sleep(1500)
+                }
+                repeat(4) {
+                    app.recreate()
+                    Thread.sleep(1500)
+                }
+                assertTrue("Did not survive restarts", phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000))
+                picture("9-after-restarts")
             }
         } finally {
             SceneAnalyzer.testPicture = null

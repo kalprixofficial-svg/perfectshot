@@ -23,7 +23,9 @@ class DetectionTest {
         val photo = assets.open(name).use(BitmapFactory::decodeStream)
         val image = InputImage.fromBitmap(photo, 0)
         val tracker = SubjectTracker()
-        return SubjectDetector().use { detector ->
+        val detector = SubjectDetector.shared
+        return SubjectDetector.thread.submit<Tracked> {
+            detector.startFresh()
             var result: Tracked? = null
             for (i in 0..8) {
                 val found = detector.detect(image, i * 200L) { it }
@@ -31,7 +33,7 @@ class DetectionTest {
                 if (i == 8) Log.i("PerfectShotTest", "$name -> $result from $found")
             }
             result!!
-        }
+        }.get()
     }
 
     @Test

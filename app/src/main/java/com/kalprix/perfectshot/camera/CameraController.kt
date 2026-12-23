@@ -44,13 +44,12 @@ import com.kalprix.perfectshot.scene.ExposurePolicy
 import com.kalprix.perfectshot.scene.FocusPolicy
 import com.kalprix.perfectshot.scene.PhotoMode
 import com.kalprix.perfectshot.scene.Scene
+import com.kalprix.perfectshot.scene.SubjectDetector
 import com.kalprix.perfectshot.scene.SubjectTracker
 import com.kalprix.perfectshot.scene.Tracked
 import com.kalprix.perfectshot.scene.ZoomLimits
 import com.kalprix.perfectshot.scene.ZoomPolicy
 import com.kalprix.perfectshot.scene.choosePhotoMode
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.pow
@@ -98,8 +97,6 @@ class CameraController(
     private var released = false
 
     // Scene understanding. The policies decide; this class carries the decisions out.
-    private val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
-    private var analyzer: SceneAnalyzer? = null
     private var analysis: ImageAnalysis? = null
     private var extensions: ExtensionsManager? = null
     private var lenses = listOf(1f)
@@ -229,7 +226,6 @@ class CameraController(
         specialPhoto?.cancel()
         stopObserving()
         stopAnalysis()
-        analysisThread.shutdown()
         provider?.unbindAll()
         camera = null
         imageCapture = null
@@ -478,9 +474,8 @@ class CameraController(
                     mainExecutor.execute { if (analysis === looking) onFrame(frame) }
                 },
             )
-            analyzer = scene
             analysis = looking
-            looking.setAnalyzer(analysisThread, scene)
+            looking.setAnalyzer(SubjectDetector.thread, scene)
         }
         lenses = realLenses(appContext, active.cameraInfo)
         useCamera(active, capture)
@@ -566,9 +561,6 @@ class CameraController(
     private fun stopAnalysis() {
         analysis?.clearAnalyzer()
         analysis = null
-        // Closed on its own thread, after any frame it is still working on.
-        analyzer?.let { old -> analysisThread.execute(old::close) }
-        analyzer = null
         tracked = Tracked(Scene.OTHER, null, chosenByUser = false, isPoint = false)
         photoMode = PhotoMode.NORMAL
     }
