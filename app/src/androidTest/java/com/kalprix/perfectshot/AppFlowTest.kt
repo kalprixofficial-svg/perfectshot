@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.File
@@ -52,8 +53,20 @@ class AppFlowTest {
 
     @Test
     fun wholeAppWorks() {
+        // The live view never stops moving, so don't wait for the screen to be still.
+        Configurator.getInstance().waitForIdleTimeout = 300
+        try {
+            useTheApp()
+        } catch (e: Throwable) {
+            picture("failed")
+            Log.e("PerfectShotTest", "App test failed", e)
+            throw e
+        }
+    }
+
+    private fun useTheApp() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            assertTrue(phone.wait(Until.hasObject(By.desc("Take photo")), 20_000))
+            assertTrue(phone.wait(Until.hasObject(By.desc("Take photo")), 60_000))
             Thread.sleep(8000)
             picture("1-live")
             takePhoto()

@@ -1,6 +1,8 @@
 package com.kalprix.perfectshot.scene
 
 import android.graphics.Rect
+import android.util.Log
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
@@ -11,7 +13,6 @@ import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import com.google.mlkit.vision.objects.defaults.PredefinedCategory
 import java.io.Closeable
-import java.util.concurrent.TimeUnit
 
 /**
  * Runs ML Kit's detectors, whose models are packed inside the app, so nothing is downloaded or
@@ -38,6 +39,7 @@ class SubjectDetector : Closeable {
 
     private var labels: Map<String, Float> = emptyMap()
     private var labelledAt: Long? = null
+    private var reportedFailure = false
 
     /** [toScreen] converts a box given as fractions of the upright picture into screen terms. */
     fun detect(image: InputImage, now: Long, toScreen: (Box) -> Box): Detections {
@@ -53,10 +55,13 @@ class SubjectDetector : Closeable {
         val last = labelledAt
         val labelsTask = if (last == null || now - last > 800) labeler.process(image) else null
 
-        val foundFaces = Tasks.await(facesTask, 3, TimeUnit.SECONDS)
-        val foundObjects = Tasks.await(objectsTask, 3, TimeUnit.SECONDS)
-        if (labelsTask != null) {
-            labels = Tasks.await(labelsTask, 3, TimeUnit.SECONDS).associate { it.text to it.confidence }
+        // Wait for every detector, even if one fails: they all read the same picture, which must
+        // not be released while in use. The first look is slow because the models are loading.
+        Tasks.await(Tasks.whenAllComplete(listOfNotNull(facesTask, objectsTask, labelsTask)))
+        val foundFaces = facesTask.answer().orEmpty()
+        val foundObjects = objectsTask.answer().orEmpty()
+        labelsTask?.answer()?.let { answer ->
+            labels = answer.associate { it.text to it.confidence }
             labelledAt = now
         }
 
@@ -77,6 +82,13 @@ class SubjectDetector : Closeable {
                 .filter { it.isVisible() },
             labels = labels,
         )
+    }
+
+    private fun <T> Task<T>.answer(): T? {
+        if (isSuccessful) return result
+        if (!reportedFailure) Log.w("PerfectShot", "A detector failed", exception)
+        reportedFailure = true
+        return null
     }
 
     /** The camera sees a little more than the screen shows; ignore what the user can't see. */

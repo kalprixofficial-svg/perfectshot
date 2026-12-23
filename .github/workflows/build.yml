@@ -2,6 +2,7 @@ name: Build app
 
 on:
   push:
+    branches-ignore: [test-screenshots]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +50,7 @@ jobs:
           disk-size: 4096M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated
-          script: ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
+          script: adb shell settings put global hide_error_dialogs 1; ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
 
       - name: Keep screenshots and logs
         if: always()
@@ -60,6 +61,15 @@ jobs:
             logcat.txt
             app/build/outputs/connected_android_test_additional_output/
             app/build/reports/androidTests/
+
+      - name: Save screenshots to a side branch
+        if: always()
+        run: |
+          mkdir -p /tmp/shots && cp logcat.txt /tmp/shots/ || true
+          find app/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} /tmp/shots/ \; || true
+          cd /tmp/shots && git init -q -b test-screenshots && git add -A
+          git -c user.name=build -c user.email=build@localhost commit -qm "Run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" test-screenshots
 
       - name: Publish the installable app
         if: github.ref == 'refs/heads/main'
