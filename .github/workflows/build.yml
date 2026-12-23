@@ -31,8 +31,10 @@ jobs:
           "$AAPT" dump permissions PerfectShot.apk
           ! "$AAPT" dump permissions PerfectShot.apk | grep -q 'android.permission.INTERNET'
 
-      - name: Allow a fast virtual phone
+      - name: Make room and allow a fast virtual phone
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift "$ANDROID_HOME/ndk"
+          df -h /
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -44,6 +46,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          disk-size: 4096M
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated
           script: ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
 
