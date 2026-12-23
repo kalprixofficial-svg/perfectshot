@@ -65,7 +65,7 @@ jobs:
       - name: Save screenshots to a side branch
         if: always()
         run: |
-          mkdir -p /tmp/shots && cp logcat.txt /tmp/shots/ || true
+          mkdir -p /tmp/shots && (cp logcat.txt /tmp/shots/ || echo none > /tmp/shots/none.txt)
           find app/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} /tmp/shots/ \; || true
           cd /tmp/shots && git init -q -b test-screenshots && git add -A
           git -c user.name=build -c user.email=build@localhost commit -qm "Run ${{ github.run_number }}"

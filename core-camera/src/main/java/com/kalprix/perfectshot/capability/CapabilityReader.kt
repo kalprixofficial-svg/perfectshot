@@ -16,6 +16,7 @@ import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import android.util.Size
 import androidx.camera.core.CameraSelector
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
@@ -172,9 +173,9 @@ class CapabilityReader(context: Context) {
             null
         }
         return formats.flatMap { (format, name) ->
-            val usual = normal?.getOutputSizes(format).orEmpty() +
-                normal?.getHighResolutionOutputSizes(format).orEmpty()
-            val extra = full?.getOutputSizes(format).orEmpty()
+            val usual: List<Size> = normal?.getOutputSizes(format).orEmpty().toList() +
+                normal?.getHighResolutionOutputSizes(format).orEmpty().toList()
+            val extra: List<Size> = full?.getOutputSizes(format).orEmpty().toList()
             usual.map { PhotoSize(it.width, it.height, name) } +
                 extra.map { PhotoSize(it.width, it.height, name, fullSensorMode = true) }
         }.distinct()
