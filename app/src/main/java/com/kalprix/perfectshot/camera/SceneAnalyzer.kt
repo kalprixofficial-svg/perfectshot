@@ -1,8 +1,10 @@
 package com.kalprix.perfectshot.camera
 
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.annotation.VisibleForTesting
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -53,7 +55,9 @@ class SceneAnalyzer(
             )
             val light = measureLight(frame, mapper)
             val found = try {
-                detector.detect(InputImage.fromMediaImage(media, turn), now, mapper::uprightToScreen)
+                val picture = testPicture?.let { InputImage.fromBitmap(it, 0) }
+                    ?: InputImage.fromMediaImage(media, turn)
+                detector.detect(picture, now, mapper::uprightToScreen)
                     .also { failures = 0 }
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -81,5 +85,12 @@ class SceneAnalyzer(
                 bytes.get(py * plane.rowStride + px * plane.pixelStride).toInt() and 0xFF
         }
         return LightMap(COLUMNS, ROWS, values)
+    }
+
+    companion object {
+        /** Automated tests put an upright picture here to stand in for the camera's. */
+        @VisibleForTesting
+        @Volatile
+        var testPicture: Bitmap? = null
     }
 }

@@ -1,6 +1,11 @@
 package com.kalprix.perfectshot
 
 import android.Manifest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RectF
 import android.provider.MediaStore
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
@@ -11,6 +16,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import com.kalprix.perfectshot.camera.SceneAnalyzer
 import java.io.File
 import java.util.regex.Pattern
 import org.junit.Assert.assertEquals
@@ -69,12 +75,6 @@ class AppFlowTest {
             assertTrue(phone.wait(Until.hasObject(By.desc("Take photo")), 60_000))
             Thread.sleep(8000)
             picture("1-live")
-            // Look around the virtual room.
-            for ((name, turn) in listOf("a" to "0:60:0", "b" to "0:120:0", "c" to "0:180:0", "d" to "0:-60:0", "e" to "0:-120:0")) {
-                File(instrumentation.targetContext.getExternalFilesDir(null), "turn").writeText(turn)
-                Thread.sleep(7000)
-                picture("look-$name")
-            }
             takePhoto()
             picture("2-after-photo")
 
@@ -98,6 +98,41 @@ class AppFlowTest {
             Thread.sleep(5000)
             picture("5-returned")
             takePhoto()
+        }
+    }
+
+    /** Swaps a portrait into the live detection, then checks the app reacts on screen. */
+    @Test
+    fun followsAPersonInTheLiveView() {
+        Configurator.getInstance().waitForIdleTimeout = 300
+        val portrait = instrumentation.context.assets.open("person.jpg").use(BitmapFactory::decodeStream)
+        val upright = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888)
+        // Puts the face at 50% across and 40% down, about 15% of the picture wide.
+        Canvas(upright).apply {
+            drawColor(Color.GRAY)
+            drawBitmap(portrait, null, RectF(126f, 196f, 386f, 456f), null)
+        }
+        SceneAnalyzer.testPicture = upright
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val found = phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000)
+                picture("6-person-found")
+                assertTrue("Person not recognised live", found)
+                val zoomed = Pattern.compile("Automatic zoom, (1\\.[2-9]|2\\.0)x")
+                assertTrue("Did not zoom", phone.wait(Until.hasObject(By.desc(zoomed)), 20_000))
+                Thread.sleep(3000)
+                picture("7-person-zoomed")
+
+                // The digital limit must hold even though this subject never looks any bigger.
+                Thread.sleep(6000)
+                assertTrue(phone.hasObject(By.desc("Automatic zoom, 2.0x")))
+
+                SceneAnalyzer.testPicture = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888)
+                assertTrue("Did not zoom back out", phone.wait(Until.hasObject(By.desc("Automatic zoom, 1.0x")), 30_000))
+                picture("8-person-left")
+            }
+        } finally {
+            SceneAnalyzer.testPicture = null
         }
     }
 }

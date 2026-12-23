@@ -49,8 +49,8 @@ jobs:
           profile: pixel_6
           disk-size: 4096M
           emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -virtualscene-poster wall=${{ github.workspace }}/app/src/androidTest/assets/person.jpg -virtualscene-poster table=${{ github.workspace }}/app/src/androidTest/assets/person.jpg -camera-front emulated
-          script: adb shell settings put global hide_error_dialogs 1; bash .github/turn-phone.sh & ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene github.workspace }}/app/src/androidTest/assets/person.jpg github.workspace }}/app/src/androidTest/assets/person.jpg -camera-front emulated
+          script: adb shell settings put global hide_error_dialogs 1; ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
 
       - name: Keep screenshots and logs
         if: always()
