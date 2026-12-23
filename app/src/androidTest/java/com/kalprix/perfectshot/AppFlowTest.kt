@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.provider.MediaStore
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
@@ -118,6 +120,17 @@ class AppFlowTest {
                 val found = phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000)
                 picture("6-person-found")
                 assertTrue("Person not recognised live", found)
+                val cameras = instrumentation.targetContext.getSystemService(CameraManager::class.java)
+                val zooms = cameras.cameraIdList.associate { id ->
+                    val info = cameras.getCameraCharacteristics(id)
+                    info.get(CameraCharacteristics.LENS_FACING) to
+                        (info.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f)
+                }
+                Log.i("PerfectShotTest", "max zoom by facing (0 front, 1 back): $zooms")
+                if ((zooms[1] ?: 1f) < 2f) {
+                    phone.findObject(By.desc("Switch camera")).click()
+                    assertTrue(phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000))
+                }
                 val zoomed = Pattern.compile("Automatic zoom, (1\\.[2-9]|2\\.0)x")
                 assertTrue("Did not zoom", phone.wait(Until.hasObject(By.desc(zoomed)), 60_000))
                 Thread.sleep(3000)

@@ -266,6 +266,7 @@ class CameraController(
 
     /** Moves the zoom smoothly, quickly at first and then easing in. */
     private fun glideTo(target: Float) {
+        Log.i(TAG, "Zoom $zoom to $target for ${tracked.scene}")
         glide?.cancel()
         glide = owner.lifecycleScope.launch {
             var ratio = zoom
@@ -544,6 +545,12 @@ class CameraController(
         problem = null
         zoomSource = active.cameraInfo.zoomState.also { it.observe(owner, zoomObserver) }
         stateSource = active.cameraInfo.cameraState.also { it.observe(owner, stateObserver) }
+        val range = active.cameraInfo.zoomState.value
+        Log.i(
+            TAG,
+            "Camera ready: front=$isFront zoom=${range?.minZoomRatio}..${range?.maxZoomRatio} " +
+                "lenses=$lenses flash=$hasFlash analysis=${analysis != null}",
+        )
     }
 
     private fun clearCamera(cameras: ProcessCameraProvider) {
