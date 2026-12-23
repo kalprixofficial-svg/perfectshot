@@ -101,6 +101,8 @@ class CameraController(
     private var analysis: ImageAnalysis? = null
     private var extensions: ExtensionsManager? = null
     private var lenses = listOf(1f)
+    private var hasNight = false
+    private var hasHdr = false
     @Volatile private var brightness: Float? = null
     private val tracker = SubjectTracker()
     private val focusPolicy = FocusPolicy()
@@ -202,7 +204,15 @@ class CameraController(
             extensions = runCatching { pending.get() }
                 .onFailure { Log.w(TAG, "No night or HDR support", it) }
                 .getOrNull()
+            checkSpecialModes()
         }, mainExecutor)
+    }
+
+    /** Asked once per camera, because the question is slow to answer. */
+    private fun checkSpecialModes() {
+        hasNight = supports(ExtensionMode.NIGHT)
+        hasHdr = supports(ExtensionMode.HDR)
+        Log.i(TAG, "Special modes: front=$isFront night=$hasNight hdr=$hasHdr")
     }
 
     private fun supports(mode: Int): Boolean = runCatching {
@@ -239,6 +249,7 @@ class CameraController(
         tracker.reset()
         darkSense.reset()
         brightness = null
+        checkSpecialModes()
         bind()
     }
 
@@ -321,8 +332,8 @@ class CameraController(
         photoMode = choosePhotoMode(
             seen.scene, isDark, frame.light,
             flashForcedOn = flash == Flash.ON && hasFlash,
-            hasNight = supports(ExtensionMode.NIGHT),
-            hasHdr = supports(ExtensionMode.HDR),
+            hasNight = hasNight,
+            hasHdr = hasHdr,
         )
 
         when (val focus = focusPolicy.update(seen.box, now)) {

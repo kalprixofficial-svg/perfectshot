@@ -12,9 +12,11 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -28,8 +30,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Opens the real app on a virtual phone and uses it the way a person would. */
+/** Needs Android 14 or later. Opens the real app on a virtual phone and uses it the way a person would. */
 @RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 34)
 class AppFlowTest {
     @get:Rule
     val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
@@ -40,14 +43,27 @@ class AppFlowTest {
     private fun picture(name: String) {
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
             ?: instrumentation.targetContext.cacheDir.path
+        instrumentation.uiAutomation.clearCache()
         phone.takeScreenshot(File(folder, "$name.png"))
         val scene = phone.findObject(By.desc(Pattern.compile("Scene: .*")))?.contentDescription
         val zoom = phone.findObject(By.desc(Pattern.compile(".*[Zz]oom.*")))?.contentDescription
         Log.i("PerfectShotTest", "$name: $scene | $zoom")
     }
 
+    /** Waits for something to appear, always reading the screen afresh. */
+    private fun appears(what: BySelector, seconds: Int = 60): Boolean {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (System.currentTimeMillis() < end) {
+            instrumentation.uiAutomation.clearCache()
+            if (phone.hasObject(what)) return true
+            Thread.sleep(300)
+        }
+        return false
+    }
+
     private fun zoomShown(): Float =
-        phone.wait(Until.findObject(By.desc(Pattern.compile("Automatic zoom, .*"))), 10_000)
+        phone.also { appears(By.desc(Pattern.compile("Automatic zoom, .*"))) }
+            .findObject(By.desc(Pattern.compile("Automatic zoom, .*")))
             .contentDescription.removePrefix("Automatic zoom, ").removeSuffix("x").toFloat()
 
     private fun photosSaved(): Int = instrumentation.targetContext.contentResolver.query(
@@ -121,7 +137,7 @@ class AppFlowTest {
         SceneAnalyzer.testPicture = upright
         try {
             ActivityScenario.launch(MainActivity::class.java).use { app ->
-                val found = phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000)
+                val found = appears(By.desc("Scene: Person"))
                 picture("6-person-found")
                 assertTrue("Person not recognised live", found)
                 val cameras = instrumentation.targetContext.getSystemService(CameraManager::class.java)
@@ -133,10 +149,10 @@ class AppFlowTest {
                 Log.i("PerfectShotTest", "max zoom by facing (0 front, 1 back): $zooms")
                 if ((zooms[1] ?: 1f) < 2f) {
                     phone.findObject(By.desc("Switch camera")).click()
-                    assertTrue(phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000))
+                    assertTrue(appears(By.desc("Scene: Person")))
                 }
                 val zoomed = Pattern.compile("Automatic zoom, (1\\.[2-9]|[2-9]\\.\\d)x")
-                assertTrue("Did not zoom", phone.wait(Until.hasObject(By.desc(zoomed)), 60_000))
+                assertTrue("Did not zoom", appears(By.desc(zoomed)))
                 picture("7-person-zoomed")
 
                 // This subject never looks any bigger, so only the digital limit can stop the
@@ -148,7 +164,7 @@ class AppFlowTest {
                 assertEquals("Kept zooming", settled, zoomShown(), 0.01f)
 
                 SceneAnalyzer.testPicture = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888)
-                assertTrue("Did not zoom back out", phone.wait(Until.hasObject(By.desc("Automatic zoom, 1.0x")), 60_000))
+                assertTrue("Did not zoom back out", appears(By.desc("Automatic zoom, 1.0x")))
                 picture("8-person-left")
 
                 // Restart the camera again and again while detection is busy.
@@ -161,7 +177,7 @@ class AppFlowTest {
                     app.recreate()
                     Thread.sleep(1500)
                 }
-                assertTrue("Did not survive restarts", phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000))
+                assertTrue("Did not survive restarts", appears(By.desc("Scene: Person")))
                 picture("9-after-restarts")
             }
         } catch (e: Throwable) {
