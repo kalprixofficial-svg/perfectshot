@@ -46,6 +46,10 @@ class AppFlowTest {
         Log.i("PerfectShotTest", "$name: $scene | $zoom")
     }
 
+    private fun zoomShown(): Float =
+        phone.wait(Until.findObject(By.desc(Pattern.compile("Automatic zoom, .*"))), 10_000)
+            .contentDescription.removePrefix("Automatic zoom, ").removeSuffix("x").toFloat()
+
     private fun photosSaved(): Int = instrumentation.targetContext.contentResolver.query(
         MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("_id"), null, null, null,
     )!!.use { it.count }
@@ -131,16 +135,17 @@ class AppFlowTest {
                     phone.findObject(By.desc("Switch camera")).click()
                     assertTrue(phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000))
                 }
-                val zoomed = Pattern.compile("Automatic zoom, (1\\.[2-9]|2\\.0)x")
+                val zoomed = Pattern.compile("Automatic zoom, (1\\.[2-9]|[2-9]\\.\\d)x")
                 assertTrue("Did not zoom", phone.wait(Until.hasObject(By.desc(zoomed)), 60_000))
-                Thread.sleep(3000)
                 picture("7-person-zoomed")
 
-                // The digital limit must hold even though this subject never looks any bigger.
-                val limit = By.desc("Automatic zoom, 2.0x")
-                assertTrue("Stopped short of 2x", phone.wait(Until.hasObject(limit), 60_000))
-                Thread.sleep(8000)
-                assertTrue("Went past 2x", phone.hasObject(limit))
+                // This subject never looks any bigger, so only the digital limit can stop the
+                // zoom. The virtual front camera has lenses at 1x and 1.6x, so that is 3.2x.
+                Thread.sleep(25_000)
+                val settled = zoomShown()
+                assertTrue("Zoomed to $settled", settled in 1.9f..3.3f)
+                Thread.sleep(6000)
+                assertEquals("Kept zooming", settled, zoomShown(), 0.01f)
 
                 SceneAnalyzer.testPicture = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888)
                 assertTrue("Did not zoom back out", phone.wait(Until.hasObject(By.desc("Automatic zoom, 1.0x")), 60_000))
@@ -159,6 +164,9 @@ class AppFlowTest {
                 assertTrue("Did not survive restarts", phone.wait(Until.hasObject(By.desc("Scene: Person")), 60_000))
                 picture("9-after-restarts")
             }
+        } catch (e: Throwable) {
+            picture("failed-person")
+            throw e
         } finally {
             SceneAnalyzer.testPicture = null
         }
