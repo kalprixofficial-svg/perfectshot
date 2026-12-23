@@ -27,10 +27,10 @@ class DetectionTest {
         return SubjectDetector.thread.submit<Tracked> {
             detector.startFresh()
             var result: Tracked? = null
-            for (i in 0..8) {
+            for (i in 0..20) {
                 val found = detector.detect(image, i * 200L) { it }
                 result = tracker.update(found, i * 200L)
-                if (i == 8) Log.i("PerfectShotTest", "$name -> $result from $found")
+                if (i == 20) Log.i("PerfectShotTest", "$name -> $result from $found")
             }
             result!!
         }.get()

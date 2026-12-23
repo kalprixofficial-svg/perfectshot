@@ -71,6 +71,15 @@ class SceneLogicTest {
         assertEquals(Scene.PERSON, t.update(person, 700).scene)
     }
 
+    @Test fun aBlinkingFaceIsStillRecognised() {
+        val t = SubjectTracker()
+        val face = Detections(faces = listOf(face(1, .5f, .4f, .2f)))
+        for (i in 0..5) t.update(if (i % 2 == 0) face else Detections(), i * 100L)
+        assertEquals(Scene.PERSON, t.update(Detections(), 600).scene)
+        t.update(Detections(), 1200)
+        assertEquals(Scene.OTHER, t.update(Detections(), 1800).scene)
+    }
+
     @Test fun tappingChangesTheSubjectUntilItLeaves() {
         val t = SubjectTracker()
         val two = Detections(faces = listOf(face(1, .3f, .4f, .2f), face(2, .7f, .4f, .2f)))

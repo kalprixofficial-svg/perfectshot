@@ -38,6 +38,8 @@ class SubjectTracker {
     private var candidateSince = 0L
     private var subject: Found? = null
     private var subjectSeenAt = 0L
+    private var faces = emptyList<Found>()
+    private var facesSeenAt = -FACE_BLINK_MS - 1
 
     fun reset() {
         lock = null
@@ -45,6 +47,8 @@ class SubjectTracker {
         scene = Scene.OTHER
         candidate = Scene.OTHER
         subject = null
+        faces = emptyList()
+        facesSeenAt = -FACE_BLINK_MS - 1
     }
 
     fun tap(x: Float, y: Float, now: Long) {
@@ -58,7 +62,17 @@ class SubjectTracker {
         }
     }
 
-    fun update(found: Detections, now: Long): Tracked {
+    fun update(seen: Detections, now: Long): Tracked {
+        // Face detection can blink off for a frame or two, so faces are kept briefly.
+        val found = if (seen.faces.isEmpty() && now - facesSeenAt <= FACE_BLINK_MS) {
+            seen.copy(faces = faces)
+        } else {
+            seen
+        }
+        if (seen.faces.isNotEmpty()) {
+            faces = seen.faces
+            facesSeenAt = now
+        }
         latest = found
         val raw = classify(found)
         if (raw != candidate) {
@@ -125,6 +139,7 @@ class SubjectTracker {
 
     companion object {
         private const val SCENE_SETTLE_MS = 450L
+        private const val FACE_BLINK_MS = 400L
         private const val SUBJECT_HOLD_MS = 700L
         private const val LOCK_LOST_MS = 1500L
         private const val POINT_LOCK_MS = 8000L

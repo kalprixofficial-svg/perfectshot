@@ -82,6 +82,7 @@ class CameraController(
     context: Context,
     private val owner: LifecycleOwner,
     private val previewView: PreviewView,
+    startOnFront: Boolean,
 ) {
     private val appContext = context.applicationContext
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
@@ -122,7 +123,7 @@ class CameraController(
         private set
     var canFlip by mutableStateOf(false)
         private set
-    var isFront by mutableStateOf(false)
+    var isFront by mutableStateOf(startOnFront)
         private set
     var lastPhoto by mutableStateOf<Uri?>(null)
         private set
@@ -187,7 +188,7 @@ class CameraController(
                 return@addListener
             }
             canFlip = back && front
-            isFront = !back
+            if (!canFlip) isFront = front
             // The photo is cropped to match the screen, so the screen size must be known first.
             previewView.doOnLayout { bind() }
             loadExtensions(ready)

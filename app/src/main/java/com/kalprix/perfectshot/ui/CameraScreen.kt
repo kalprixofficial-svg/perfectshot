@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,7 +105,10 @@ fun CameraScreen() {
             keepScreenOn = true
         }
     }
-    val camera = remember(owner) { CameraController(context, owner, previewView) }
+    // Android may restart the screen at any time; come back on the same camera.
+    var onFront by rememberSaveable { mutableStateOf(false) }
+    val camera = remember(owner) { CameraController(context, owner, previewView, onFront) }
+    LaunchedEffect(camera.isFront) { onFront = camera.isFront }
 
     DisposableEffect(camera) {
         camera.start()
