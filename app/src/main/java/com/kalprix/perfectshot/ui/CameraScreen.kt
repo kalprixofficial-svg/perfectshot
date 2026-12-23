@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.HapticFeedbackConstants
-import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -19,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -93,21 +93,15 @@ import kotlinx.coroutines.launch
 private class FocusTap(val position: Offset)
 
 @Composable
-fun CameraScreen() {
+fun CameraScreen(onOpenReport: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    val previewView = remember {
-        PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
-            keepScreenOn = true
-        }
-    }
     // Android may restart the screen at any time; come back on the same camera.
     var onFront by rememberSaveable { mutableStateOf(false) }
-    val camera = remember(owner) { CameraController(context, owner, previewView, onFront) }
+    val camera = remember(owner) { CameraController(context, owner, onFront) }
     LaunchedEffect(camera.isFront) { onFront = camera.isFront }
 
     DisposableEffect(camera) {
@@ -140,7 +134,7 @@ fun CameraScreen() {
             .fillMaxSize()
             .background(Ink),
     ) {
-        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        AndroidView(factory = { camera.view }, modifier = Modifier.fillMaxSize())
 
         // Touch layer: tap to focus, pinch to zoom.
         Box(
@@ -170,6 +164,7 @@ fun CameraScreen() {
 
         SceneLabel(
             text = sceneText(camera.tracked.scene, camera.photoMode, camera.isDark),
+            onLongPress = onOpenReport,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .safeDrawingPadding()
@@ -377,14 +372,23 @@ private fun sceneText(scene: Scene, mode: PhotoMode, dark: Boolean): String {
 }
 
 @Composable
-private fun SceneLabel(text: String, modifier: Modifier = Modifier) {
+private fun SceneLabel(text: String, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = Color.White,
         modifier = modifier
-            .background(Glass, CircleShape)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .semantics { contentDescription = "Scene: $text" },
+            .clip(CircleShape)
+            .background(Glass)
+            // Holding the label opens the hidden device report.
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onLongClickLabel = "Open device report",
+                onLongClick = onLongPress,
+                onClick = {},
+            )
+            .semantics { contentDescription = "Scene: $text" }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 

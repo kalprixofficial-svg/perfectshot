@@ -8,6 +8,7 @@ import android.util.Rational
 import android.util.Size
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.view.View
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -81,9 +82,16 @@ class Notice(val text: String)
 class CameraController(
     context: Context,
     private val owner: LifecycleOwner,
-    private val previewView: PreviewView,
     startOnFront: Boolean,
 ) {
+    private val previewView = PreviewView(context).apply {
+        scaleType = PreviewView.ScaleType.FILL_CENTER
+        keepScreenOn = true
+    }
+
+    /** The live picture, for the screen to show. */
+    val view: View get() = previewView
+
     private val appContext = context.applicationContext
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
 

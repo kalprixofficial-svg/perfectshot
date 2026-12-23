@@ -187,4 +187,26 @@ class AppFlowTest {
             SceneAnalyzer.testPicture = null
         }
     }
+
+    @Test
+    fun deviceReportAndLiveCheckWork() {
+        Configurator.getInstance().waitForIdleTimeout = 300
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertTrue(appears(By.desc(Pattern.compile("Scene: .*"))))
+            Thread.sleep(3000)
+            phone.findObject(By.desc(Pattern.compile("Scene: .*"))).longClick()
+            assertTrue("Report did not open", appears(By.text("Summary")))
+            picture("report-1")
+            phone.findObject(By.text("Run live check")).click()
+            assertTrue("Check did not finish", appears(By.text(Pattern.compile("Live check finished.*")), 180))
+            picture("report-2")
+            assertTrue(appears(By.text("Manual ISO")))
+            phone.findObject(By.text("Copy report")).click()
+            phone.pressBack()
+            assertTrue("Camera did not come back", appears(By.desc("Take photo")))
+            Thread.sleep(3000)
+            picture("report-3-back")
+            takePhoto()
+        }
+    }
 }
