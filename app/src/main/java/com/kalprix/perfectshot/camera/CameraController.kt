@@ -173,12 +173,12 @@ class CameraController(
     }
 
     fun pinch(factor: Float) {
-        setZoom(zoomAfterPinch(zoom, factor, minZoom, maxZoom))
+        applyZoom(zoomAfterPinch(zoom, factor, minZoom, maxZoom))
     }
 
-    fun resetZoom() = setZoom(1f.coerceIn(minZoom, maxOf(minZoom, maxZoom)))
+    fun resetZoom() = applyZoom(1f.coerceIn(minZoom, maxOf(minZoom, maxZoom)))
 
-    private fun setZoom(ratio: Float) {
+    private fun applyZoom(ratio: Float) {
         camera?.cameraControl?.setZoomRatio(ratio)
     }
 
