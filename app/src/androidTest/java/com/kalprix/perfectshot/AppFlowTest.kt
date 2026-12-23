@@ -1,0 +1,84 @@
+package com.kalprix.perfectshot
+
+import android.Manifest
+import android.provider.MediaStore
+import android.util.Log
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import java.io.File
+import java.util.regex.Pattern
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Opens the real app on a virtual phone and uses it the way a person would. */
+@RunWith(AndroidJUnit4::class)
+class AppFlowTest {
+    @get:Rule
+    val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val phone = UiDevice.getInstance(instrumentation)
+
+    private fun picture(name: String) {
+        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            ?: instrumentation.targetContext.cacheDir.path
+        phone.takeScreenshot(File(folder, "$name.png"))
+        val scene = phone.findObject(By.desc(Pattern.compile("Scene: .*")))?.contentDescription
+        val zoom = phone.findObject(By.desc(Pattern.compile(".*[Zz]oom.*")))?.contentDescription
+        Log.i("PerfectShotTest", "$name: $scene | $zoom")
+    }
+
+    private fun photosSaved(): Int = instrumentation.targetContext.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("_id"), null, null, null,
+    )!!.use { it.count }
+
+    private fun takePhoto() {
+        val before = photosSaved()
+        phone.findObject(By.desc("Take photo")).click()
+        val end = System.currentTimeMillis() + 30_000
+        while (photosSaved() == before && System.currentTimeMillis() < end) Thread.sleep(200)
+        assertEquals(before + 1, photosSaved())
+        assertTrue(phone.wait(Until.hasObject(By.desc("Open last photo")), 10_000))
+    }
+
+    @Test
+    fun wholeAppWorks() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertTrue(phone.wait(Until.hasObject(By.desc("Take photo")), 20_000))
+            Thread.sleep(8000)
+            picture("1-live")
+            takePhoto()
+            picture("2-after-photo")
+
+            phone.click(phone.displayWidth / 2, phone.displayHeight / 3)
+            Thread.sleep(500)
+            picture("3-tapped")
+
+            phone.findObject(By.desc("Switch camera"))?.let { button ->
+                button.click()
+                Thread.sleep(5000)
+                picture("4-front")
+                takePhoto()
+                phone.findObject(By.desc("Switch camera")).click()
+                Thread.sleep(4000)
+            }
+
+            phone.pressHome()
+            Thread.sleep(2000)
+            phone.executeShellCommand("am start -n com.kalprix.perfectshot/.MainActivity")
+            assertNotNull(phone.wait(Until.findObject(By.desc("Take photo")), 10_000))
+            Thread.sleep(5000)
+            picture("5-returned")
+            takePhoto()
+        }
+    }
+}

@@ -9,9 +9,12 @@ import android.view.HapticFeedbackConstants
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,7 +56,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +80,10 @@ import com.kalprix.perfectshot.camera.CameraController
 import com.kalprix.perfectshot.camera.Flash
 import com.kalprix.perfectshot.camera.PhotoStore
 import com.kalprix.perfectshot.camera.zoomLabel
+import com.kalprix.perfectshot.scene.Box as SceneBox
+import com.kalprix.perfectshot.scene.PhotoMode
+import com.kalprix.perfectshot.scene.Scene
+import com.kalprix.perfectshot.scene.Tracked
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -133,7 +144,7 @@ fun CameraScreen() {
                 .fillMaxSize()
                 .pointerInput(camera) {
                     detectTapGestures { position ->
-                        if (camera.focusAt(position.x, position.y)) focusTap = FocusTap(position)
+                        if (camera.tap(position.x, position.y)) focusTap = FocusTap(position)
                     }
                 }
                 .pointerInput(camera) {
@@ -143,6 +154,7 @@ fun CameraScreen() {
                 },
         )
 
+        SubjectOutline(camera.tracked)
         focusTap?.let { FocusRing(it.position) }
 
         // A brief dark blink confirms the moment of capture.
@@ -150,6 +162,14 @@ fun CameraScreen() {
             Modifier
                 .fillMaxSize()
                 .drawBehind { drawRect(Color.Black, alpha = blink.value) },
+        )
+
+        SceneLabel(
+            text = sceneText(camera.tracked.scene, camera.photoMode, camera.isDark),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .safeDrawingPadding()
+                .padding(top = 12.dp),
         )
 
         camera.problem?.let { message ->
@@ -183,11 +203,17 @@ fun CameraScreen() {
                 if (camera.hasFlash) {
                     FlashButton(camera.flash, onClick = camera::cycleFlash)
                 }
+                val zoomText = zoomLabel(camera.zoom)
                 Pill(
-                    description = "Zoom ${zoomLabel(camera.zoom)}. Tap to reset.",
-                    onClick = camera::resetZoom,
+                    description = if (camera.autoZoom) {
+                        "Automatic zoom, $zoomText"
+                    } else {
+                        "Zoom $zoomText. Tap for automatic zoom."
+                    },
+                    onClick = camera::resumeAutoZoom,
                 ) {
-                    Text(zoomLabel(camera.zoom), color = Color.White)
+                    if (camera.autoZoom) Text("Auto", color = Accent)
+                    Text(zoomText, color = Color.White)
                 }
             }
 
@@ -329,6 +355,75 @@ private fun NoticePill(text: String?) {
                 .background(Glass, CircleShape)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
         )
+    }
+}
+
+private fun sceneText(scene: Scene, mode: PhotoMode, dark: Boolean): String {
+    val extra = when {
+        mode == PhotoMode.NIGHT -> "Night"
+        mode == PhotoMode.HDR -> "HDR"
+        dark -> "Low light"
+        else -> null
+    }
+    return when {
+        extra == null -> scene.label
+        scene == Scene.OTHER -> extra
+        else -> "${scene.label} · $extra"
+    }
+}
+
+@Composable
+private fun SceneLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = Color.White,
+        modifier = modifier
+            .background(Glass, CircleShape)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { contentDescription = "Scene: $text" },
+    )
+}
+
+/** Four corner marks around the subject, gliding along as it moves. */
+@Composable
+private fun SubjectOutline(tracked: Tracked) {
+    // A tapped empty spot has no edges to outline; the focus ring already marks it.
+    val target = tracked.box?.takeUnless { tracked.isPoint }?.clipped()
+    var last by remember { mutableStateOf<SceneBox?>(null) }
+    LaunchedEffect(target) { if (target != null) last = target }
+    val box = target ?: last ?: return
+
+    val motion = tween<Float>(140, easing = LinearEasing)
+    val left by animateFloatAsState(box.left, motion, label = "left")
+    val top by animateFloatAsState(box.top, motion, label = "top")
+    val right by animateFloatAsState(box.right, motion, label = "right")
+    val bottom by animateFloatAsState(box.bottom, motion, label = "bottom")
+    val visible by animateFloatAsState(if (target != null) 1f else 0f, tween(200), label = "outline")
+
+    Canvas(Modifier.fillMaxSize()) {
+        val x0 = left * size.width
+        val x1 = right * size.width
+        val y0 = top * size.height
+        val y1 = bottom * size.height
+        val arm = minOf(26.dp.toPx(), (x1 - x0) / 3, (y1 - y0) / 3)
+        val color = if (tracked.chosenByUser) Accent else Color.White
+        fun corner(x: Float, y: Float, dx: Float, dy: Float) {
+            val path = Path().apply {
+                moveTo(x + dx, y)
+                lineTo(x, y)
+                lineTo(x, y + dy)
+            }
+            drawPath(
+                path,
+                color,
+                alpha = visible,
+                style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+        corner(x0, y0, arm, arm)
+        corner(x1, y0, -arm, arm)
+        corner(x0, y1, arm, -arm)
+        corner(x1, y1, -arm, -arm)
     }
 }
 

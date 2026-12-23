@@ -1,0 +1,85 @@
+package com.kalprix.perfectshot.camera
+
+import android.os.SystemClock
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import com.google.mlkit.vision.common.InputImage
+import com.kalprix.perfectshot.scene.Box
+import com.kalprix.perfectshot.scene.Detections
+import com.kalprix.perfectshot.scene.FrameMapper
+import com.kalprix.perfectshot.scene.LightMap
+import com.kalprix.perfectshot.scene.SubjectDetector
+
+private const val MIN_FRAME_GAP_MS = 90L
+private const val COLUMNS = 36
+private const val ROWS = 64
+
+class SceneFrame(val detections: Detections, val light: LightMap)
+
+/**
+ * Looks at the live picture about ten times a second on its own background thread. If the phone
+ * is slower than that, frames are skipped, so the live view stays smooth.
+ */
+class SceneAnalyzer(
+    private val mirrored: Boolean,
+    /** Turn needed to make the picture upright for how the phone is being held. */
+    private val uprightTurn: () -> Int,
+    private val onFrame: (SceneFrame) -> Unit,
+) : ImageAnalysis.Analyzer {
+    private val detector = SubjectDetector()
+    private var lastAt = 0L
+    private var failures = 0
+
+    @OptIn(ExperimentalGetImage::class)
+    override fun analyze(image: ImageProxy) {
+        image.use { frame ->
+            val now = SystemClock.elapsedRealtime()
+            val media = frame.image
+            if (media == null || now - lastAt < MIN_FRAME_GAP_MS) return
+            lastAt = now
+
+            val turn = uprightTurn()
+            val crop = frame.cropRect
+            val w = frame.width.toFloat()
+            val h = frame.height.toFloat()
+            val mapper = FrameMapper(
+                crop = Box(crop.left / w, crop.top / h, crop.right / w, crop.bottom / h),
+                screenTurn = frame.imageInfo.rotationDegrees,
+                uprightTurn = turn,
+                mirrored = mirrored,
+            )
+            val light = measureLight(frame, mapper)
+            val found = try {
+                detector.detect(InputImage.fromMediaImage(media, turn), now, mapper::uprightToScreen)
+                    .also { failures = 0 }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (e: Exception) {
+                // Detection is a bonus: the camera must carry on without it.
+                if (failures++ == 0) Log.w("PerfectShot", "Detection failed", e)
+                Detections()
+            }
+            onFrame(SceneFrame(found, light))
+        }
+    }
+
+    fun close() = detector.close()
+
+    private fun measureLight(frame: ImageProxy, mapper: FrameMapper): LightMap {
+        val plane = frame.planes[0]
+        val bytes = plane.buffer
+        val values = IntArray(COLUMNS * ROWS)
+        for (row in 0 until ROWS) for (column in 0 until COLUMNS) {
+            val (x, y) = mapper.screenToRaw((column + .5f) / COLUMNS, (row + .5f) / ROWS)
+            val px = (x * frame.width).toInt().coerceIn(0, frame.width - 1)
+            val py = (y * frame.height).toInt().coerceIn(0, frame.height - 1)
+            values[row * COLUMNS + column] =
+                bytes.get(py * plane.rowStride + px * plane.pixelStride).toInt() and 0xFF
+        }
+        return LightMap(COLUMNS, ROWS, values)
+    }
+}
