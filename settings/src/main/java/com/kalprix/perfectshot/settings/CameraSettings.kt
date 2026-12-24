@@ -64,6 +64,7 @@ data class CameraSettings(
     val clipping: Boolean = false,
     val peaking: Peaking = Peaking.OFF,
     val video: VideoSettings = VideoSettings(),
+    val sound: SoundSettings = SoundSettings(),
 )
 
 private val Context.store by preferencesDataStore("camera")
@@ -112,6 +113,15 @@ class SettingsStore(context: Context) {
                     quality = saved.choice(VIDEO_QUALITY, normal.video.quality),
                     steady = saved.choice(VIDEO_STEADY, normal.video.steady),
                 ),
+                sound = SoundSettings(
+                    mic = saved.choice(MIC, normal.sound.mic),
+                    shape = saved.choice(SOUND_SHAPE, normal.sound.shape),
+                    wind = saved.choice(WIND, normal.sound.wind),
+                    clean = saved.choice(CLEAN, normal.sound.clean),
+                    voice = saved[VOICE] ?: normal.sound.voice,
+                    zoom = saved[SOUND_ZOOM] ?: normal.sound.zoom,
+                    gain = saved[GAIN] ?: normal.sound.gain,
+                ),
             )
         }
         found.also { session = it }
@@ -153,6 +163,13 @@ class SettingsStore(context: Context) {
                 it[VIDEO_CODEC] = settings.video.codec.name
                 it[VIDEO_QUALITY] = settings.video.quality.name
                 it[VIDEO_STEADY] = settings.video.steady.name
+                it[MIC] = settings.sound.mic.name
+                it[SOUND_SHAPE] = settings.sound.shape.name
+                it[WIND] = settings.sound.wind.name
+                it[CLEAN] = settings.sound.clean.name
+                it[VOICE] = settings.sound.voice
+                it[SOUND_ZOOM] = settings.sound.zoom
+                it[GAIN] = settings.sound.gain
             }
         } catch (e: IOException) {
             Log.w("PerfectShot", "Settings could not be saved", e)
@@ -196,5 +213,12 @@ class SettingsStore(context: Context) {
         private val VIDEO_CODEC = stringPreferencesKey("video_codec")
         private val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         private val VIDEO_STEADY = stringPreferencesKey("video_steady")
+        private val MIC = stringPreferencesKey("mic")
+        private val SOUND_SHAPE = stringPreferencesKey("sound_shape")
+        private val WIND = stringPreferencesKey("wind")
+        private val CLEAN = stringPreferencesKey("clean")
+        private val VOICE = booleanPreferencesKey("voice")
+        private val SOUND_ZOOM = booleanPreferencesKey("sound_zoom")
+        private val GAIN = intPreferencesKey("gain")
     }
 }

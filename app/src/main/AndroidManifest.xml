@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Only asked for when recording a video. Video works without it, but silently. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Granted without asking. Only used to open the link to a Bluetooth microphone. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Android 9 and older only. Newer versions save to the gallery without permission. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"

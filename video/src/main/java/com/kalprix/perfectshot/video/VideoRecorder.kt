@@ -10,8 +10,10 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
+import androidx.annotation.OptIn
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.DynamicRange
+import androidx.camera.video.ExperimentalAudioApi
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
@@ -21,12 +23,17 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
+import com.kalprix.perfectshot.audio.SoundDesk
+import com.kalprix.perfectshot.settings.SoundShape
 import com.kalprix.perfectshot.settings.VideoCodec
 import com.kalprix.perfectshot.settings.VideoSettings
 import com.kalprix.perfectshot.settings.VideoSize
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Where sound comes from. Without a [desk] it is recorded as it is. */
+class SoundPlan(val source: Int, val shape: SoundShape, val desk: SoundDesk?)
 
 /** Records video to the gallery. */
 class VideoRecorder(context: Context) {
@@ -54,15 +61,22 @@ class VideoRecorder(context: Context) {
     }
 
     /** [holdRate] is false when the camera can only keep the frame rate with a hand-set exposure. */
-    fun newUseCase(video: VideoSettings, holdRate: Boolean): VideoCapture<Recorder> {
+    @SuppressLint("WrongConstant") // Any of Android's sound sources works here.
+    @OptIn(ExperimentalAudioApi::class)
+    fun newUseCase(video: VideoSettings, holdRate: Boolean, sound: SoundPlan): VideoCapture<Recorder> {
         val quality = QUALITIES[video.size] ?: Quality.FHD
-        val recorder = Recorder.Builder()
+        val making = Recorder.Builder()
             .setQualitySelector(
                 QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality)),
             )
             .setVideoMimeType(video.codec.type)
             .setTargetVideoEncodingBitRate(bitRate(video))
-            .build()
+            .setAudioSource(sound.source)
+        if (sound.desk != null) {
+            making.setTargetAudioChannelCount(2)
+            making.setAudioProcessors(listOf(SoundProcessor(sound.desk, sound.shape)))
+        }
+        val recorder = making.build()
         val builder = VideoCapture.Builder(recorder)
         if (holdRate) builder.setTargetFrameRate(Range(video.fps, video.fps))
         if (video.steady.electronic) builder.setVideoStabilizationEnabled(true)

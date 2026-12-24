@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         // On GitHub each build gets a higher number, so a new build installs over the old one.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.7-stage3a"
+        versionName = "0.8-stage3b"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Real phones only, to keep the download small. The virtual test phone needs x86_64.
@@ -67,6 +67,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(project(":processing"))
+    androidTestImplementation(project(":audio"))
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

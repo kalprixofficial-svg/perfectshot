@@ -22,6 +22,7 @@ dependencies {
     api("androidx.camera:camera-video:$camerax")
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.core:core-ktx:1.17.0")
+    api(project(":audio"))
     api(project(":settings"))
 
     testImplementation("junit:junit:4.13.2")

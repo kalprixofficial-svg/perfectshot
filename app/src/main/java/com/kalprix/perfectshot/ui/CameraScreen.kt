@@ -11,6 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,7 +81,7 @@ import kotlinx.coroutines.launch
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
 
-enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK, VIDEO }
+enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK, VIDEO, SOUND }
 
 @Composable
 fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport: () -> Unit) {
@@ -213,7 +216,9 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 }
                 // Keeps its place while recording, so that no button jumps.
                 if (recording != null) {
-                    Spacer(Modifier.height(48.dp))
+                    Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+                        if (camera.isPro && panel != Panel.SOUND) SoundMeter(camera.soundLevel, Modifier.width(220.dp))
+                    }
                 } else {
                     ModeRow(camera) {
                         panel = null
@@ -353,7 +358,11 @@ private fun TopBar(
 /** The controls that Professional Mode needs less often. */
 @Composable
 private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onOpen: (Panel) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Six buttons are too wide for the smallest phones, so there the row can be slid.
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (camera.isVideo) 4.dp else 6.dp),
+    ) {
         val hand = camera.shot.held
         val flash = if (hand) FlashChoice.OFF else camera.settings.flash
         QuickButton(
@@ -370,7 +379,10 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
             active = open == Panel.METER || camera.shot.exposureLock,
             turn = turn,
         ) { onOpen(Panel.METER) }
-        if (camera.isVideo) VideoButton(camera, open, turn, onOpen) else QuickButton(
+        if (camera.isVideo) {
+            VideoButton(camera, open, turn, onOpen)
+            SoundButton(camera, open, turn, onOpen)
+        } else QuickButton(
             "Picture",
             R.drawable.ic_shape,
             camera.settings.shape.label + when (camera.format) {

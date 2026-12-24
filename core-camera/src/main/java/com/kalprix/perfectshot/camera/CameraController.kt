@@ -79,10 +79,16 @@ import com.kalprix.perfectshot.settings.Peaking
 import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.Steady
+import com.kalprix.perfectshot.settings.MicChoice
+import com.kalprix.perfectshot.settings.SoundSettings
 import com.kalprix.perfectshot.settings.VideoSettings
 import com.kalprix.perfectshot.settings.VideoSize
 import com.kalprix.perfectshot.settings.WhiteBalance
+import com.kalprix.perfectshot.audio.Microphones
+import com.kalprix.perfectshot.audio.SoundDesk
+import com.kalprix.perfectshot.audio.SoundLevel
 import com.kalprix.perfectshot.video.Pace
+import com.kalprix.perfectshot.video.SoundPlan
 import com.kalprix.perfectshot.video.VideoOffer
 import com.kalprix.perfectshot.video.VideoRecorder
 import com.kalprix.perfectshot.video.bitRate
@@ -149,6 +155,21 @@ class CameraController(
     private var hasHdr = false
     @Volatile private var readback: Readback? = null
     private val recorder = VideoRecorder(appContext)
+    private val desk = SoundDesk()
+    private val microphones = Microphones(appContext)
+    private var meterJob: Job? = null
+    private var soundPanelOpen = false
+    var micsConnected by mutableStateOf<Set<MicChoice>>(emptySet())
+        private set
+    /** The microphone that will be, or is being, used. */
+    var micInUse by mutableStateOf(MicChoice.BUILT_IN)
+        private set
+    var soundLevel by mutableStateOf<SoundLevel?>(null)
+        private set
+    /** Channels that the microphone really gives, once it has been listened to. */
+    var micChannels by mutableStateOf<Int?>(null)
+        private set
+    val ownMicChannels: Int by lazy { microphones.ownChannels() }
     private var videoCapture: VideoCapture<Recorder>? = null
     private var allLenses: List<CameraCapabilities> = emptyList()
     /** Set while using a lens that the phone offers as a separate camera. */
@@ -390,6 +411,9 @@ class CameraController(
     fun watchPhone(on: Boolean) {
         watchHeat(on)
         watching = on
+        if (on) microphones.watch(::micsChanged) else microphones.stopWatching()
+        updateMics()
+        updateListening()
         updateLevel()
         if (on) refreshLastPhoto()
         if (on && orientationListener.canDetectOrientation()) {
@@ -441,6 +465,8 @@ class CameraController(
         released = true
         recorder.stop()
         watchPhone(false)
+        desk.stopListening()
+        meterJob?.cancel()
         redEyePhoto?.cancel()
         storageWatch?.cancel()
         checks.values.forEach(Job::cancel)
@@ -480,6 +506,8 @@ class CameraController(
         settings = settings.copy(mode = mode)
         torch = false
         autoZoom = mode == CameraMode.PHOTO && !isPro && extraLens == null
+        updateMics()
+        updateListening()
         // Usually the picture changes shape as well, which sets the camera up again by itself.
         boundSize = null
         previewView.postDelayed({ sizeChanged() }, 80)
@@ -489,6 +517,71 @@ class CameraController(
         if (busy) return
         settings = settings.copy(video = change(settings.video))
         if (isVideo) bind()
+    }
+
+    /** Simple Mode records sound just as it comes. */
+    private val sound: SoundSettings get() = if (isPro) settings.sound else SoundSettings()
+
+    fun setSound(change: (SoundSettings) -> SoundSettings) {
+        val before = settings.sound
+        val after = change(before)
+        val rebuild = after.mic != before.mic || after.shape != before.shape
+        // The kind of file and its microphone can't change halfway through.
+        if (rebuild && busy) return
+        settings = settings.copy(sound = after)
+        desk.tuning = sound
+        if (rebuild) {
+            micChannels = null
+            updateMics()
+            if (isVideo) bind()
+            updateListening()
+        }
+    }
+
+    /** The sound panel shows the level, so the microphone listens while it is open. */
+    fun showSound(open: Boolean) {
+        soundPanelOpen = open
+        updateListening()
+    }
+
+    private fun updateListening() {
+        val wanted = soundPanelOpen && watching && !released && isPro && isVideo && hasSoundPermission()
+        if (!recorder.isRecording) {
+            if (wanted) desk.listen(microphones.source(micInUse)) else desk.stopListening()
+        }
+        val metering = wanted || (recorder.isRecording && isPro)
+        if (!metering) {
+            meterJob?.cancel()
+            meterJob = null
+            soundLevel = null
+        } else if (meterJob?.isActive != true) {
+            meterJob = owner.lifecycleScope.launch {
+                while (true) {
+                    desk.zoom = zoom
+                    soundLevel = desk.level()
+                    desk.channelsIn?.let { micChannels = it }
+                    delay(80)
+                }
+            }
+        }
+    }
+
+    private fun updateMics() {
+        micsConnected = microphones.connected()
+        micInUse = microphones.pick(sound.mic)
+        microphones.useBluetooth(watching && isVideo && micInUse == MicChoice.BLUETOOTH)
+    }
+
+    private fun micsChanged() {
+        val before = micInUse
+        updateMics()
+        if (micInUse == before || !isVideo) return
+        if (recorder.isRecording) {
+            notice = Notice("A microphone was connected or removed. Check the sound after this video.", important = true)
+        } else {
+            bind()
+            updateListening()
+        }
     }
 
     /** The slowest shutter for video is one whole frame. */
@@ -1137,6 +1230,8 @@ class CameraController(
         }
         stopReason = null
         recordedSeconds = 0
+        desk.stopListening()
+        desk.zoom = zoom
         recorder.start(
             video,
             onSeconds = { if (recorder.isRecording) recordedSeconds = it },
@@ -1147,6 +1242,8 @@ class CameraController(
                 storageWatch?.cancel()
                 measureSpace()
                 if (saved != null) lastPhoto = saved
+                val anotherMic = microphones.pick(sound.mic) != micInUse
+                if (anotherMic) micsChanged() else updateListening()
                 val why = stopReason
                 stopReason = null
                 notice = when {
@@ -1156,6 +1253,8 @@ class CameraController(
                 }
             },
         )
+        updateListening()
+        checkMic()
         storageWatch = owner.lifecycleScope.launch {
             var reason: String? = null
             while (reason == null) {
@@ -1169,6 +1268,20 @@ class CameraController(
             }
             stopReason = reason
             recorder.stop()
+        }
+    }
+
+    /** Android has the last word on which microphone is used, so this looks at what it chose. */
+    private fun checkMic() {
+        val wanted = micInUse
+        owner.lifecycleScope.launch {
+            delay(2500)
+            if (!recorder.isRecording || !hasSoundPermission()) return@launch
+            val real = microphones.inUse(microphones.source(wanted))
+            Log.i(TAG, "Microphone: wanted $wanted, using $real")
+            if (real != null && real != wanted) {
+                notice = Notice("Android is using the ${real.label} microphone, not ${wanted.label}", important = true)
+            }
         }
     }
 
@@ -1429,6 +1542,12 @@ class CameraController(
         looking.setAnalyzer(SubjectDetector.thread, scene)
     }
 
+    private fun soundPlan(): SoundPlan {
+        updateMics()
+        desk.tuning = sound
+        return SoundPlan(microphones.source(micInUse), sound.shape, desk.takeIf { isPro })
+    }
+
     /** With [look], recordings get the colour look, and the picture is measured for the meter. */
     private fun bindVideo(cameras: ProcessCameraProvider, look: Boolean, plain: Boolean) {
         val info = cameras.getCameraInfo(selector())
@@ -1459,7 +1578,7 @@ class CameraController(
             .watchResults { readback = it }
             .build()
         preview.setSurfaceProvider(previewView.surfaceProvider)
-        val capture = recorder.newUseCase(plan, holds)
+        val capture = recorder.newUseCase(plan, holds, soundPlan())
         capture.targetRotation = captureRotation
         val useCases = UseCaseGroup.Builder().addUseCase(preview).addUseCase(capture)
         val looking = if (look) buildAnalysis(wide = true) else null
