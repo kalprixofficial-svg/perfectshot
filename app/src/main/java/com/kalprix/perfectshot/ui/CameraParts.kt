@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -152,13 +153,16 @@ fun Chip(
     }
 }
 
+/** Rows with six buttons make them a little narrower. */
+val LocalQuickWidth = compositionLocalOf { 66.dp }
+
 /** One of the quick controls: an icon with its present value underneath. */
 @Composable
 fun QuickButton(name: String, icon: Int, value: String, active: Boolean, turn: Float, onClick: () -> Unit) {
     val tint = if (active) Accent else Color.White
     Column(
         modifier = Modifier
-            .size(width = 66.dp, height = 56.dp)
+            .size(width = LocalQuickWidth.current, height = 56.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Glass)
             .clickable(role = Role.Button, onClick = onClick)

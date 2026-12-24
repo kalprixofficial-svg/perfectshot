@@ -52,7 +52,7 @@ class VideoTest : PhoneTest() {
     private fun record(untilSecond: Int, meanwhile: () -> Unit = {}) {
         val before = count(videos)
         tapOn(By.desc("Record video"))
-        assertTrue("Did not start", appears(By.desc(Pattern.compile("Recording 00:0[$untilSecond-9]")), 90))
+        assertTrue("Did not start", appears(By.desc(Pattern.compile("Recording 00:(0[$untilSecond-9]|[1-5]\\d)")), 90))
         meanwhile()
         tapOn(By.desc("Stop recording"))
         assertTrue("Did not stop", appears(By.desc("Record video"), 40))
@@ -168,7 +168,7 @@ class VideoTest : PhoneTest() {
         val before = count(videos)
         try {
             tapOn(By.desc("Record video"))
-            assertTrue(appears(By.desc(Pattern.compile("Recording 00:0[3-9]")), 90))
+            assertTrue(appears(By.desc(Pattern.compile("Recording 00:(0[3-9]|[1-5]\\d)")), 90))
             phone.executeShellCommand("dumpsys battery unplug")
             phone.executeShellCommand("dumpsys battery set level 2")
             assertTrue("Kept recording", appears(By.desc("Record video"), 30))

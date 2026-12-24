@@ -10,6 +10,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -30,6 +36,7 @@ import com.kalprix.perfectshot.settings.SoundShape
 import com.kalprix.perfectshot.settings.Strength
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private fun gainText(gain: Int) = if (gain > 0) "+$gain dB" else "$gain dB"
 
@@ -46,16 +53,29 @@ fun SoundButton(camera: CameraController, open: Panel?, turn: Float, onOpen: (Pa
     ) { onOpen(Panel.SOUND) }
 }
 
+private fun soundWords(level: SoundLevel?): String {
+    if (level == null) return "Sound level: not listening"
+    val loudest = toDb(max(level.left, level.right)).roundToInt()
+    return when {
+        level.overloaded -> "Sound level: too loud for the microphone"
+        loudest <= -60 -> "Sound level: silent"
+        else -> "Sound level: $loudest dB"
+    }
+}
+
 /** One bar for each side, from -60 dB to the maximum. */
 @Composable
 fun SoundMeter(level: SoundLevel?, modifier: Modifier = Modifier) {
-    val loudest = level?.let { toDb(max(it.left, it.right)).roundToInt() }
-    val words = when {
-        level == null -> "Sound level: not listening"
-        level.overloaded -> "Sound level: too loud for the microphone"
-        loudest!! <= -60 -> "Sound level: silent"
-        else -> "Sound level: $loudest dB"
+    val latest by rememberUpdatedState(level)
+    var spoken by remember { mutableStateOf(level) }
+    // The words change more calmly than the bars, so a screen reader can keep up.
+    LaunchedEffect(Unit) {
+        while (true) {
+            spoken = latest
+            delay(1000)
+        }
     }
+    val words = soundWords(spoken)
     Canvas(
         modifier
             .background(Glass, CircleShape)

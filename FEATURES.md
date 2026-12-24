@@ -27,7 +27,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | B1 | Simple Mode | Working |  |
-| B2 | Professional Mode | Partly working | All photo and standard video controls; audio and special video modes come next |
+| B2 | Professional Mode | Partly working | All photo, video and sound controls; special video modes come next |
 | B3 | One-tap switching | Working | Hand-set values wait for the next visit |
 
 ## C. Photo modes
@@ -147,15 +147,15 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| K1 | Built-in microphone choice | Not started |  |
-| K2 | External microphones | Not started |  |
-| K3 | Stereo / mono | Not started |  |
-| K4 | Audio zoom | Not started |  |
-| K5 | Wind noise reduction | Not started |  |
-| K6 | Noise reduction | Not started |  |
-| K7 | Voice enhancement | Not started |  |
-| K8 | Level meter and gain | Not started |  |
-| K9 | Spatial audio | Not started | Not expected on this phone |
+| K1 | Built-in microphone choice | Working (software) | Records either side of the stereo sound alone; on phones with two mics each side is one mic |
+| K2 | External microphones | Partly working | Wired, USB and Bluetooth are built; each needs a check with a real microphone |
+| K3 | Stereo / mono | Working | Checked in saved files |
+| K4 | Audio zoom | Working (software) | Follow zoom: brings sound from ahead closer and narrows the stereo. An effect, not a true directional microphone |
+| K5 | Wind noise reduction | Working (software) | Cuts deep rumble, two strengths |
+| K6 | Noise reduction | Working (software) | Lowers steady noise such as fans, two strengths |
+| K7 | Voice enhancement | Working (software) | Clear voice: lifts speech and evens out its loudness |
+| K8 | Level meter and gain | Working | Level meter before and during recording; gain from -12 to +24 dB with overload protection |
+| K9 | Spatial audio | Unsupported on my phone | Needs four or more microphone channels; the phone offers apps two |
 
 ## L. Portrait
 
@@ -230,6 +230,8 @@ Stage 2 was built in two parts, both finished. 2A: Professional Mode, exposure, 
 ## Stage 3 split
 
 3A: sizes, frame rates, codec, quality, stabilisation, manual controls, looks and pause in video. 3B: audio (K). 3C: special video modes, action, horizon lock and tripod detection (I9, J4-J7).
+
+Sound processing needs CameraX 1.8.0-alpha01, a test version, chosen by me on 25 December 2026. Move to the stable 1.8 when it is out. Picking an external microphone uses a CameraX setting meant for its own use; check it at each update.
 
 In Pro video, zebra, clipping and peaking are drawn on a separate, coarser screen layer, so that they are never recorded.
 

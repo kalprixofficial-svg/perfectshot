@@ -74,6 +74,7 @@ class VideoRecorder(context: Context) {
         if (sound.source != MediaRecorder.AudioSource.CAMCORDER) useSource(making, sound.source)
         if (sound.desk != null) {
             making.setTargetAudioChannelCount(2)
+            making.setTargetAudioSampleRate(48_000)
             making.setAudioProcessors(listOf(SoundProcessor(sound.desk, sound.shape)))
         }
         val recorder = making.build()

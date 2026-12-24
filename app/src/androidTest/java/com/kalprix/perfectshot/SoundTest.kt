@@ -68,7 +68,7 @@ class SoundTest : PhoneTest() {
     private fun record(meanwhile: () -> Unit = {}) {
         val before = count(videos)
         tapOn(By.desc("Record video"))
-        assertTrue("Did not start", appears(By.desc(Pattern.compile("Recording 00:0[4-9]")), 90))
+        assertTrue("Did not start", appears(By.desc(Pattern.compile("Recording 00:(0[4-9]|[1-5]\\d)")), 90))
         meanwhile()
         tapOn(By.desc("Stop recording"))
         assertTrue("Did not stop", appears(By.desc("Record video"), 40))

@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -210,7 +211,9 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 val open: (Panel) -> Unit = { panel = if (panel == it) null else it }
                 if (camera.isPro) {
                     ProRow(camera, panel, turn, open)
-                    ProToolsRow(camera, panel, turn, open)
+                    CompositionLocalProvider(LocalQuickWidth provides if (camera.isVideo) 62.dp else 66.dp) {
+                        ProToolsRow(camera, panel, turn, open)
+                    }
                 } else {
                     QuickRow(camera, panel, turn, open)
                 }
