@@ -1248,6 +1248,7 @@ class CameraController(
                 stopReason = null
                 notice = when {
                     saved == null -> Notice("That video could not be saved", important = true)
+                    desk.tooSlow -> Notice("Video saved. Your phone was too busy for the sound effects, so part of the sound is plain.", important = true)
                     why != null -> Notice("$why, so recording stopped. Your video is saved.", important = true)
                     else -> Notice("Video saved to gallery")
                 }

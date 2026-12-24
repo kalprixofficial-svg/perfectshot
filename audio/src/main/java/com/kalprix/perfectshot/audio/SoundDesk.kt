@@ -18,6 +18,8 @@ class SoundDesk {
             field = value
             engine?.tuning = value
         }
+    /** The last recording gave up on processing, because this phone was too slow for it. */
+    @Volatile var tooSlow = false
     @Volatile var zoom = 1f
         set(value) {
             field = value

@@ -9,6 +9,7 @@ import com.kalprix.perfectshot.audio.SoundEngine
 import com.kalprix.perfectshot.settings.SoundShape
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 
 /** Runs a recording's sound through the app's [SoundEngine] just before it is saved. */
 @OptIn(ExperimentalAudioApi::class)
@@ -19,6 +20,9 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
     private var ready: ByteBuffer = NOTHING
     private var at = 0L
     private var broken = false
+    private var spentNs = 0L
+    private var spentFrames = 0
+    private var slowTimes = 0
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         Log.i("PerfectShot", "Sound arrives as $inputAudioFormat")
@@ -30,6 +34,10 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
         engine = made
         at = 0
         broken = false
+        desk.tooSlow = false
+        spentNs = 0
+        spentFrames = 0
+        slowTimes = 0
         return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, made.channelsOut)
     }
 
@@ -49,6 +57,7 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
         at += frames
         val room = engine.room(frames)
         if (output.size < room) output = ShortArray(room)
+        val start = System.nanoTime()
         val made = try {
             if (broken) plain(engine, frames) else engine.run(input, frames, output)
         } catch (e: RuntimeException) {
@@ -57,12 +66,31 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
             broken = true
             plain(engine, frames)
         }
+        keepPace(System.nanoTime() - start, frames, engine)
         if (ready.capacity() < made * 2 || ready === NOTHING) {
             ready = ByteBuffer.allocateDirect(maxOf(made * 2, 8192)).order(ByteOrder.nativeOrder())
         }
         ready.clear()
         ready.asShortBuffer().put(output, 0, made)
         ready.limit(made * 2)
+    }
+
+    /** If this phone can't process sound as fast as it arrives, the end would be lost, so it stops trying. */
+    private fun keepPace(tookNs: Long, frames: Int, engine: SoundEngine) {
+        spentNs += tookNs
+        spentFrames += frames
+        if (spentFrames < engine.rate * 2) return
+        val share = spentNs / (spentFrames * 1e9 / engine.rate)
+        Log.i("PerfectShot", String.format(Locale.US, "Sound processing takes %.0f%% of the time there is", share * 100))
+        // Twice in a row, as the first moments are always slower.
+        slowTimes = if (share > 0.7) slowTimes + 1 else 0
+        if (slowTimes >= 2 && !broken) {
+            Log.w("PerfectShot", "Sound processing is too slow here, so the plain sound is kept")
+            broken = true
+            desk.tooSlow = true
+        }
+        spentNs = 0
+        spentFrames = 0
     }
 
     private fun plain(engine: SoundEngine, frames: Int): Int {

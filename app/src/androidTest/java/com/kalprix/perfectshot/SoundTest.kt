@@ -85,6 +85,7 @@ class SoundTest : PhoneTest() {
         val video = (0 until reader.trackCount).first { it != track }
         val lengths = listOf(track, video).map { reader.getTrackFormat(it).getLong(MediaFormat.KEY_DURATION) / 1000 }
         Log.i("PerfectShotTest", "Sound lasts ${lengths[0]} ms, picture ${lengths[1]} ms")
+        assertTrue("Sound ${lengths[0]} ms, picture ${lengths[1]} ms", abs(lengths[0] - lengths[1]) < 1500)
         reader.selectTrack(track)
         val format = reader.getTrackFormat(track)
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)

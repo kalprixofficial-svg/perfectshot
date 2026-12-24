@@ -37,6 +37,13 @@ android {
         }
     }
 
+    buildTypes {
+        debug {
+            // Test builds run at full speed; the slow debugging mode made sound lag behind the picture.
+            isDebuggable = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

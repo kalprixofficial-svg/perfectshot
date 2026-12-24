@@ -20,11 +20,18 @@ class Biquad(private val b0: Double, private val b1: Double, private val b2: Dou
     private var z1 = 0.0
     private var z2 = 0.0
 
-    fun next(x: Float): Float {
-        val y = b0 * x + z1
-        z1 = b1 * x - a1 * y + z2
-        z2 = b2 * x - a2 * y
-        return y.toFloat()
+    fun run(sound: FloatArray, count: Int) {
+        var p = z1
+        var q = z2
+        for (i in 0 until count) {
+            val x = sound[i]
+            val y = b0 * x + p
+            p = b1 * x - a1 * y + q
+            q = b2 * x - a2 * y
+            sound[i] = y.toFloat()
+        }
+        z1 = p
+        z2 = q
     }
 
     companion object {
@@ -101,6 +108,7 @@ class Denoiser(private val channels: Int, rate: Int) {
 
     private val fourier = Fourier(SIZE)
     private val window = FloatArray(SIZE) { sqrt(0.5 - 0.5 * cos(2 * PI * it / SIZE)).toFloat() }
+    private val plain = FloatArray(SIZE) { window[it] * window[it] * 0.5f }
     private val input = Array(channels) { FloatArray(SIZE) }
     private val output = Array(channels) { FloatArray(SIZE) }
     private val re = Array(channels) { FloatArray(SIZE) }
@@ -132,38 +140,44 @@ class Denoiser(private val channels: Int, rate: Int) {
         toSkip = SIZE - HOP
     }
 
-    /** Takes one moment of sound, and calls [ready] whenever a finished stretch comes out. */
-    inline fun add(sample: (Int) -> Float, ready: (Array<FloatArray>, Int, Int) -> Unit) {
-        if (put(sample(0), if (two) sample(1) else 0f)) {
-            work()
-            val from = skipped()
-            if (from < HOP) ready(finished, from, HOP)
-            shift()
+    /**
+     * Takes [count] moments from [sound], replacing nothing there, and puts what is finished into
+     * [done]. Returns how many moments that is.
+     */
+    fun run(sound: Array<FloatArray>, count: Int, done: Array<FloatArray>): Int {
+        var read = 0
+        var made = 0
+        while (read < count) {
+            val some = min(count - read, HOP - filled)
+            for (c in 0 until channels) sound[c].copyInto(input[c], SIZE - HOP + filled, read, read + some)
+            filled += some
+            read += some
+            if (filled == HOP) {
+                work()
+                val from = skipped()
+                for (c in 0 until channels) output[c].copyInto(done[c], made, from, HOP)
+                made += HOP - from
+                shift()
+            }
         }
-    }
-
-    @PublishedApi internal val two = channels == 2
-    @PublishedApi internal val finished get() = output
-
-    @PublishedApi internal fun put(left: Float, right: Float): Boolean {
-        val at = SIZE - HOP + filled
-        input[0][at] = left
-        if (channels == 2) input[1][at] = right
-        filled++
-        return filled == HOP
+        return made
     }
 
     /** How much of the finished stretch is only the empty start-up time. */
-    @PublishedApi internal fun skipped(): Int {
+    private fun skipped(): Int {
         val skip = min(toSkip, HOP)
         toSkip -= skip
         return skip
     }
 
-    @PublishedApi internal fun work() {
+    private fun work() {
         val strength = amount
         if (strength == 0) {
-            for (c in 0 until channels) for (i in 0 until SIZE) output[c][i] += input[c][i] * window[i] * window[i] * 0.5f
+            for (c in 0 until channels) {
+                val from = input[c]
+                val to = output[c]
+                for (i in 0 until SIZE) to[i] += from[i] * plain[i]
+            }
             // Starts learning afresh when it is switched on again.
             frames = 0
             return
@@ -212,7 +226,7 @@ class Denoiser(private val channels: Int, rate: Int) {
         frames++
     }
 
-    @PublishedApi internal fun shift() {
+    private fun shift() {
         for (c in 0 until channels) {
             input[c].copyInto(input[c], 0, HOP, SIZE)
             output[c].copyInto(output[c], 0, HOP, SIZE)
