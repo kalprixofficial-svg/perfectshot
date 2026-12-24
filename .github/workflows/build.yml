@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -57,7 +57,7 @@ jobs:
           WANTED=$(grep -rhE '^\s*@Test' app/src/androidTest | wc -l)
           RAN=$(grep -rhoE '<testcase ' app/build/outputs/androidTest-results/connected --include='*.xml' | wc -l)
           echo "$RAN of $WANTED tests ran"
-          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 17
+          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 21
 
       - name: Keep screenshots and logs
         if: always()

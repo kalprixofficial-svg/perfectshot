@@ -18,7 +18,12 @@ import com.kalprix.perfectshot.scene.SubjectDetector
 private const val COLUMNS = 36
 private const val ROWS = 64
 
-class SceneFrame(val detections: Detections, val light: LightMap)
+class SceneFrame(
+    val detections: Detections,
+    val light: LightMap,
+    /** Share of the picture at each of 64 brightness levels, from black to white. */
+    val histogram: FloatArray?,
+)
 
 /**
  * Looks at the live picture about ten times a second on its own background thread. If the phone
@@ -30,6 +35,7 @@ class SceneAnalyzer(
     private val uprightTurn: () -> Int,
     /** Shortest time between looks, or null to stop looking, for when the phone is too hot. */
     private val gapMs: () -> Long?,
+    private val wantHistogram: () -> Boolean,
     private val onFrame: (SceneFrame) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private val detector get() = SubjectDetector.shared
@@ -60,6 +66,7 @@ class SceneAnalyzer(
                 mirrored = mirrored,
             )
             val light = measureLight(frame, mapper)
+            val histogram = if (wantHistogram()) histogram(frame) else null
             val found = try {
                 val picture = testPicture?.let { InputImage.fromBitmap(it, 0) }
                     ?: InputImage.fromMediaImage(media, turn)
@@ -73,8 +80,21 @@ class SceneAnalyzer(
                 if (failures++ == 0) Log.w("PerfectShot", "Detection failed", e)
                 Detections()
             }
-            onFrame(SceneFrame(found, light))
+            onFrame(SceneFrame(found, light, histogram))
         }
+    }
+
+    private fun histogram(frame: ImageProxy): FloatArray {
+        val plane = frame.planes[0]
+        val bytes = plane.buffer
+        val crop = frame.cropRect
+        val counts = IntArray(64)
+        var total = 0
+        for (y in crop.top until crop.bottom step 3) for (x in crop.left until crop.right step 3) {
+            counts[(bytes.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 0xFF) shr 2]++
+            total++
+        }
+        return FloatArray(64) { if (total == 0) 0f else counts[it] / total.toFloat() }
     }
 
     private fun measureLight(frame: ImageProxy, mapper: FrameMapper): LightMap {

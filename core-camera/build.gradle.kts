@@ -33,6 +33,7 @@ dependencies {
     api(project(":ai"))
     api(project(":settings"))
     implementation(project(":video"))
+    implementation(project(":processing"))
 
     testImplementation("junit:junit:4.13.2")
 }

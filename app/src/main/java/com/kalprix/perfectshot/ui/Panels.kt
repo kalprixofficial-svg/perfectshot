@@ -79,6 +79,7 @@ fun ControlPanel(panel: Panel, camera: CameraController, modifier: Modifier = Mo
             Panel.PRO_WB -> ProColourPanel(camera)
             Panel.METER -> MeterPanel(camera)
             Panel.GUIDES -> GuidesPanel(camera)
+            Panel.LOOK -> LookPanel(camera)
         }
     }
 }
@@ -282,13 +283,13 @@ private fun ShapePanel(camera: CameraController) {
     }
 
     if (camera.isPro) {
-        Title("File", camera.offersRaw)
+        Title("File")
         Choices {
             PhotoFormat.entries.forEach { format ->
                 Chip(
                     format.label,
                     selected = camera.format == format,
-                    enabled = format == PhotoFormat.JPEG || camera.offersRaw,
+                    enabled = camera.offers(format),
                     onClick = { camera.setFormat(format) },
                     description = "File ${format.label}",
                 )
@@ -297,6 +298,8 @@ private fun ShapePanel(camera: CameraController) {
         Reason(
             when {
                 !camera.offersRaw -> "This lens does not give apps RAW data"
+                !camera.canMakeHeic -> "This phone cannot make HEIC files"
+                camera.format == PhotoFormat.HEIC -> "HEIC looks the same in a smaller file. A few older apps can't open it."
                 camera.format == PhotoFormat.JPEG -> "RAW keeps everything for editing later, in a much larger file"
                 else -> "RAW is saved as DNG and always keeps the full 4:3 picture"
             },
@@ -321,6 +324,7 @@ fun GuidesPanel(camera: CameraController) {
         Chip("Symmetry", selected = settings.symmetry, onClick = { camera.setGuides { it.copy(symmetry = !it.symmetry) } }, description = "Symmetry guide")
         Chip("Level", selected = settings.level, onClick = { camera.setGuides { it.copy(level = !it.level) } }, description = "Horizon level")
     }
+    if (camera.isPro) LiveToolChoices(camera)
     Reason("Guides are only on screen, never in your photos")
 }
 

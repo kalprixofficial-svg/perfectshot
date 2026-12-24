@@ -62,8 +62,10 @@ import com.kalprix.perfectshot.camera.CameraController
 import com.kalprix.perfectshot.camera.zoomLabel
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.CameraSettings
+import com.kalprix.perfectshot.settings.ColourProfile
 import com.kalprix.perfectshot.settings.FlashChoice
 import com.kalprix.perfectshot.settings.GridStyle
+import com.kalprix.perfectshot.settings.Peaking
 import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.SettingsStore
@@ -75,7 +77,7 @@ import kotlinx.coroutines.launch
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
 
-enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES }
+enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK }
 
 @Composable
 fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport: () -> Unit) {
@@ -163,6 +165,9 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 Guides(camera.settings, { camera.tilt }, camera.turn)
             }
             SubjectOutline(camera.tracked)
+            if (camera.isPro && camera.settings.histogram) {
+                Histogram({ camera.histogram }, turn, Modifier.align(Alignment.TopStart).padding(10.dp))
+            }
             focusTap?.let { FocusRing(it.position) }
 
             // A brief dark blink confirms the moment of capture.
@@ -352,11 +357,15 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
         QuickButton(
             "Picture",
             R.drawable.ic_shape,
-            camera.settings.shape.label + if (camera.format != PhotoFormat.JPEG) " R" else "",
+            camera.settings.shape.label + when (camera.format) {
+                PhotoFormat.JPEG -> ""
+                PhotoFormat.HEIC -> " H"
+                else -> " R"
+            },
             active = open == Panel.SHAPE,
             turn = turn,
         ) { onOpen(Panel.SHAPE) }
-        val guides = camera.settings.run { grid != GridStyle.NONE || centreMark || symmetry || level }
+        val guides = camera.settings.run { grid != GridStyle.NONE || centreMark || symmetry || level || histogram || zebra > 0 || clipping || peaking != Peaking.OFF }
         QuickButton(
             "Guides",
             R.drawable.ic_grid,
@@ -364,6 +373,14 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
             active = open == Panel.GUIDES || guides,
             turn = turn,
         ) { onOpen(Panel.GUIDES) }
+        val look = camera.settings.look
+        QuickButton(
+            "Look",
+            R.drawable.ic_colour,
+            if (look.profile == ColourProfile.STANDARD && !look.untouched) "Custom" else look.profile.label.substringBefore(' '),
+            active = open == Panel.LOOK || !look.untouched,
+            turn = turn,
+        ) { onOpen(Panel.LOOK) }
     }
 }
 

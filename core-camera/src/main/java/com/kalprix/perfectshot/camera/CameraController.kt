@@ -52,6 +52,9 @@ import com.kalprix.perfectshot.capability.CameraCapabilities
 import com.kalprix.perfectshot.capability.CapabilityReader
 import com.kalprix.perfectshot.capability.PhotoSize
 import com.kalprix.perfectshot.scene.LightMap
+import com.kalprix.perfectshot.processing.LiveEffect
+import com.kalprix.perfectshot.processing.LiveTools
+import com.kalprix.perfectshot.processing.PhotoFinisher
 import com.kalprix.perfectshot.scene.Box
 import com.kalprix.perfectshot.scene.DarkSense
 import com.kalprix.perfectshot.scene.ExposurePolicy
@@ -67,6 +70,8 @@ import com.kalprix.perfectshot.scene.choosePhotoMode
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.CameraSettings
 import com.kalprix.perfectshot.settings.FlashChoice
+import com.kalprix.perfectshot.settings.Look
+import com.kalprix.perfectshot.settings.Peaking
 import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.WhiteBalance
@@ -188,6 +193,14 @@ class CameraController(
     /** True while a slow shutter is open. */
     var exposing by mutableStateOf(false)
         private set
+    /** Brightness spread of the live picture, or null while it is off or can't be measured. */
+    var histogram by mutableStateOf<FloatArray?>(null)
+        private set
+    /** Whether looks and on-screen tools can run on this phone's graphics chip. */
+    var looksWork by mutableStateOf(true)
+        private set
+    private val finisher = PhotoFinisher(appContext)
+    val canMakeHeic: Boolean get() = PhotoFinisher.canMakeHeic
     private var chosenExposure: Pair<Int, Long>? = null
     private var spot: Pair<Float, Float>? = null
     private var filledAt = 0L
@@ -273,6 +286,7 @@ class CameraController(
     }
 
     fun start() {
+        finisher.rescue()
         owner.lifecycleScope.launch {
             allLenses = CapabilityReader(appContext).readLenses()
             openCameras()
@@ -708,17 +722,52 @@ class CameraController(
     }
 
     /** What is really being saved now: RAW needs Professional Mode and a lens that offers it. */
-    val format: PhotoFormat get() = if (isPro && offersRaw) settings.format else PhotoFormat.JPEG
+    val format: PhotoFormat get() = settings.format.takeIf { isPro && offers(it) } ?: PhotoFormat.JPEG
+
+    fun offers(format: PhotoFormat): Boolean = when (format) {
+        PhotoFormat.JPEG -> true
+        PhotoFormat.HEIC -> canMakeHeic
+        PhotoFormat.RAW, PhotoFormat.RAW_JPEG -> offersRaw
+    }
+
+    /** The look in use: Simple Mode always gives the camera's own picture. */
+    private val look: Look get() = if (isPro && looksWork) settings.look else Look()
+
+    fun setLook(look: Look) {
+        settings = settings.copy(look = look)
+        showLook()
+    }
+
+    private fun showLook() {
+        if (!isPro) return
+        LiveEffect.show(
+            look,
+            LiveTools(
+                zebraFrom = settings.zebra.takeIf { it > 0 }?.let { it / 100f },
+                clipping = settings.clipping,
+                peakingAbove = when (settings.peaking) {
+                    Peaking.OFF -> null
+                    Peaking.LOW -> 0.30f
+                    Peaking.HIGH -> 0.14f
+                },
+            ),
+        )
+        if (!settings.histogram) histogram = null
+    }
 
     fun setFormat(format: PhotoFormat) {
-        if (busy || !isPro || format == settings.format) return
+        if (busy || !isPro || format == settings.format || !offers(format)) return
+        val before = this.format
         settings = settings.copy(format = format)
-        bind()
+        // HEIC is made from the camera's JPEG, so only RAW needs a different camera setup.
+        val raw = setOf(PhotoFormat.RAW, PhotoFormat.RAW_JPEG)
+        if (before in raw || format in raw) bind()
     }
 
     fun setGuides(change: (CameraSettings) -> CameraSettings) {
         settings = change(settings)
         updateLevel()
+        showLook()
     }
 
     val canLockFocus: Boolean get() = (lens?.focusAreas ?: 0) > 0
@@ -888,6 +937,7 @@ class CameraController(
         val now = SystemClock.elapsedRealtime()
         val seen = tracker.update(frame.detections, now)
         tracked = seen
+        histogram = frame.histogram
         isDark = darkSense.update(readback?.sceneBrightness, frame.light)
         // The maker's night and HDR modes ignore manual settings, so any of those rules them out.
         val byHand = manualEv != null || focusLocked || torch || settings.whiteBalance != WhiteBalance.AUTO
@@ -1092,54 +1142,74 @@ class CameraController(
             askCamera(stillShutter = true)
         }
         val format = format
+        val look = look
+        // Looks and HEIC are added afterwards, from a private copy that is kept until all is well.
+        val finishing = format != PhotoFormat.RAW && (!look.untouched || format == PhotoFormat.HEIC)
+        val stamp = PhotoStore.newStamp()
+        val rough = if (finishing) finisher.newFile(stamp) else null
         var filesLeft = if (format == PhotoFormat.RAW_JPEG) 2 else 1
-        fun finish() {
-            photosInProgress--
+
+        fun shutterClosed() {
             if (slow != null) {
                 exposing = false
                 askCamera()
             }
+        }
+
+        fun finish(uri: Uri?, message: String) {
+            photosInProgress--
+            if (uri != null) lastPhoto = uri
+            notice = Notice(message)
             onDone()
         }
+
+        val good = if (format == PhotoFormat.JPEG) "Saved to gallery" else "${format.label} saved to gallery"
+        var shown: Uri? = null
         val saved = object : ImageCapture.OnImageSavedCallback {
             override fun onCaptureStarted() = onShutter()
 
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 // With RAW + JPEG this runs once for each file; the JPEG is the one to show.
                 val raw = output.imageFormat == ImageFormat.RAW_SENSOR
-                if (!raw || format == PhotoFormat.RAW) lastPhoto = output.savedUri
+                if (!raw || format == PhotoFormat.RAW) shown = output.savedUri
                 if (--filesLeft > 0) return
-                notice = Notice(if (format == PhotoFormat.JPEG) "Saved to gallery" else "${format.label} saved to gallery")
-                finish()
+                shutterClosed()
+                if (rough == null) {
+                    finish(shown, good)
+                    return
+                }
+                finisher.finish(rough, look, heic = format == PhotoFormat.HEIC) { done ->
+                    finish(done.uri, done.problem ?: if (done.uri == null) "Couldn't save. Is your storage full?" else good)
+                }
             }
 
             override fun onError(exception: ImageCaptureException) {
                 Log.e(TAG, "Photo failed", exception)
-                notice = Notice(
+                if (filesLeft <= 0) return
+                filesLeft = 0
+                shutterClosed()
+                rough?.delete()
+                finish(
+                    null,
                     if (exception.imageCaptureError == ImageCapture.ERROR_FILE_IO) {
                         "Couldn't save. Is your storage full?"
                     } else {
                         "That photo didn't work. Try again."
                     },
                 )
-                if (filesLeft <= 0) return
-                filesLeft = 0
-                finish()
             }
         }
         val resolver = appContext.contentResolver
-        when (format) {
-            PhotoFormat.JPEG -> capture.takePicture(PhotoStore.newPhoto(resolver), mainExecutor, saved)
-            PhotoFormat.RAW -> capture.takePicture(PhotoStore.newPhoto(resolver, raw = true), mainExecutor, saved)
-            PhotoFormat.RAW_JPEG -> {
-                val stamp = PhotoStore.newStamp()
-                capture.takePicture(
-                    PhotoStore.newPhoto(resolver, raw = true, stamp = stamp),
-                    PhotoStore.newPhoto(resolver, stamp = stamp),
-                    mainExecutor,
-                    saved,
-                )
-            }
+        val picture = if (rough != null) {
+            ImageCapture.OutputFileOptions.Builder(rough).build()
+        } else {
+            PhotoStore.newPhoto(resolver, raw = format == PhotoFormat.RAW, stamp = stamp)
+        }
+        if (format == PhotoFormat.RAW_JPEG) {
+            val raw = PhotoStore.newPhoto(resolver, raw = true, stamp = stamp)
+            capture.takePicture(raw, picture, mainExecutor, saved)
+        } else {
+            capture.takePicture(picture, mainExecutor, saved)
         }
     }
 
@@ -1161,7 +1231,7 @@ class CameraController(
 
     /** If the phone can't start with RAW, goes back to JPEG and says so. */
     private fun dropRaw(again: () -> Boolean): Boolean {
-        if (settings.format == PhotoFormat.JPEG) return false
+        if (format != PhotoFormat.RAW && format != PhotoFormat.RAW_JPEG) return false
         notice = Notice("This phone can't start with ${settings.format.label}, so it's back to JPEG")
         settings = settings.copy(format = PhotoFormat.JPEG)
         return again()
@@ -1180,7 +1250,7 @@ class CameraController(
         val previewBuilder = Preview.Builder().watchResults { readback = it }
         val captureBuilder = ImageCapture.Builder()
             .setTargetRotation(captureRotation)
-        check(setup != Setup.BASIC || format == PhotoFormat.JPEG) { "The simplest setup has no RAW" }
+        check(setup != Setup.BASIC || format == PhotoFormat.JPEG || format == PhotoFormat.HEIC) { "The simplest setup has no RAW" }
         if (setup != Setup.BASIC) {
             // 4:3 uses the whole sensor on nearly every phone.
             val resolution = ResolutionSelector.Builder()
@@ -1207,7 +1277,7 @@ class CameraController(
                 // Takes the photo at once with the values as set, instead of measuring again first.
                 captureBuilder.setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setJpegQuality(100)
                 when (format) {
-                    PhotoFormat.JPEG -> Unit
+                    PhotoFormat.JPEG, PhotoFormat.HEIC -> Unit
                     PhotoFormat.RAW -> captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW)
                     PhotoFormat.RAW_JPEG -> captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
                 }
@@ -1220,6 +1290,20 @@ class CameraController(
         preview.setSurfaceProvider(previewView.surfaceProvider)
 
         val useCases = group().addUseCase(preview).addUseCase(capture)
+        if (isPro && looksWork) {
+            showLook()
+            useCases.addEffect(
+                LiveEffect.create { problem ->
+                    Log.e(TAG, "Live looks are not possible here", problem)
+                    mainExecutor.execute {
+                        if (!looksWork || released) return@execute
+                        looksWork = false
+                        notice = Notice("Colour looks can't run on this phone")
+                        bind()
+                    }
+                },
+            )
+        }
         val looking = if (setup == Setup.FULL) buildAnalysis() else null
         looking?.let(useCases::addUseCase)
 
@@ -1228,6 +1312,7 @@ class CameraController(
             val scene = SceneAnalyzer(
                 mirrored = isFront,
                 gapMs = { heat.analysisGapMs },
+                wantHistogram = { settings.histogram && settings.pro },
                 uprightTurn = { active.cameraInfo.getSensorRotationDegrees(captureRotation) },
                 onFrame = { frame ->
                     mainExecutor.execute { if (analysis === looking) onFrame(frame) }
@@ -1324,6 +1409,7 @@ class CameraController(
         prepareLight()
         if (torch && hasFlash) active.cameraControl.enableTorch(true)
         canMeasure = analysis != null
+        if (analysis == null) histogram = null
         meter = null
         restoreManualValues()
         if (!(isPro && shot.anyManualExposure)) manualEv?.let { applyExposure(active, it) }

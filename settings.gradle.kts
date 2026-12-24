@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PerfectShot"
-include(":app", ":core-camera", ":ai", ":settings", ":video")
+include(":app", ":core-camera", ":ai", ":settings", ":video", ":processing")

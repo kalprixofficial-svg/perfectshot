@@ -33,7 +33,7 @@ enum class WhiteBalance(val label: String) {
     FLUORESCENT("Fluorescent"),
 }
 
-enum class PhotoFormat(val label: String) { JPEG("JPEG"), RAW("RAW"), RAW_JPEG("RAW + JPEG") }
+enum class PhotoFormat(val label: String) { JPEG("JPEG"), RAW("RAW"), RAW_JPEG("RAW + JPEG"), HEIC("HEIC") }
 
 enum class GridStyle(val label: String) { NONE("Off"), THIRDS("Thirds"), GOLDEN("Golden ratio"), DIAGONAL("Diagonal") }
 
@@ -57,6 +57,12 @@ data class CameraSettings(
     val centreMark: Boolean = false,
     val symmetry: Boolean = false,
     val level: Boolean = false,
+    val look: Look = Look(),
+    val histogram: Boolean = false,
+    /** Brightness from which zebra stripes show, in percent, or 0 for off. */
+    val zebra: Int = 0,
+    val clipping: Boolean = false,
+    val peaking: Peaking = Peaking.OFF,
 )
 
 private val Context.store by preferencesDataStore("camera")
@@ -86,6 +92,18 @@ class SettingsStore(context: Context) {
                 centreMark = saved[CENTRE] ?: normal.centreMark,
                 symmetry = saved[SYMMETRY] ?: normal.symmetry,
                 level = saved[LEVEL] ?: normal.level,
+                look = Look(
+                    profile = saved.choice(PROFILE, ColourProfile.STANDARD),
+                    contrast = saved[CONTRAST] ?: 0,
+                    saturation = saved[SATURATION] ?: 0,
+                    sharpness = saved[SHARPNESS] ?: 0,
+                    highlights = saved[HIGHLIGHTS] ?: 0,
+                    shadows = saved[SHADOWS] ?: 0,
+                ),
+                histogram = saved[HISTOGRAM] ?: normal.histogram,
+                zebra = saved[ZEBRA] ?: normal.zebra,
+                clipping = saved[CLIPPING] ?: normal.clipping,
+                peaking = saved.choice(PEAKING, normal.peaking),
             )
         }
         found.also { session = it }
@@ -112,6 +130,16 @@ class SettingsStore(context: Context) {
                 it[CENTRE] = settings.centreMark
                 it[SYMMETRY] = settings.symmetry
                 it[LEVEL] = settings.level
+                it[PROFILE] = settings.look.profile.name
+                it[CONTRAST] = settings.look.contrast
+                it[SATURATION] = settings.look.saturation
+                it[SHARPNESS] = settings.look.sharpness
+                it[HIGHLIGHTS] = settings.look.highlights
+                it[SHADOWS] = settings.look.shadows
+                it[HISTOGRAM] = settings.histogram
+                it[ZEBRA] = settings.zebra
+                it[CLIPPING] = settings.clipping
+                it[PEAKING] = settings.peaking.name
             }
         } catch (e: IOException) {
             Log.w("PerfectShot", "Settings could not be saved", e)
@@ -140,5 +168,15 @@ class SettingsStore(context: Context) {
         private val CENTRE = booleanPreferencesKey("centre_mark")
         private val SYMMETRY = booleanPreferencesKey("symmetry")
         private val LEVEL = booleanPreferencesKey("level")
+        private val PROFILE = stringPreferencesKey("profile")
+        private val CONTRAST = intPreferencesKey("contrast")
+        private val SATURATION = intPreferencesKey("saturation")
+        private val SHARPNESS = intPreferencesKey("sharpness")
+        private val HIGHLIGHTS = intPreferencesKey("highlights")
+        private val SHADOWS = intPreferencesKey("shadows")
+        private val HISTOGRAM = booleanPreferencesKey("histogram")
+        private val ZEBRA = intPreferencesKey("zebra")
+        private val CLIPPING = booleanPreferencesKey("clipping")
+        private val PEAKING = stringPreferencesKey("peaking")
     }
 }
