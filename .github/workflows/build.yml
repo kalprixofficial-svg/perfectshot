@@ -1,89 +1,14 @@
-name: Build app
-
-on:
-  push:
-    branches-ignore: [test-screenshots]
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
+name: Probe
+on: {push: {branches: [api-probe]}}
 jobs:
-  build:
+  p:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-          cache: gradle
-
-      - name: Test and build
-        run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk PerfectShot.apk
-
-      - name: Check the app cannot go online
-        run: |
-          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
-          "$AAPT" dump permissions PerfectShot.apk
-          ! "$AAPT" dump permissions PerfectShot.apk | grep -q 'android.permission.INTERNET'
-
-      - name: Make room and allow a fast virtual phone
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift "$ANDROID_HOME/ndk"
-          df -h /
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Use the app on a virtual phone
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: default
-          arch: x86_64
-          profile: pixel_6
-          disk-size: 4096M
-          emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated
-          script: adb shell settings put global hide_error_dialogs 1; ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
-
-      - name: Check that every test really ran
-        run: |
-          WANTED=$(grep -rhE '^\s*@Test' app/src/androidTest | wc -l)
-          RAN=$(grep -rhoE '<testcase ' app/build/outputs/androidTest-results/connected --include='*.xml' | wc -l)
-          echo "$RAN of $WANTED tests ran"
-          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 26
-
-      - name: Keep screenshots and logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: virtual-phone
-          path: |
-            logcat.txt
-            app/build/outputs/connected_android_test_additional_output/
-            app/build/reports/androidTests/
-
-      - name: Save screenshots to a side branch
-        if: always()
-        run: |
-          mkdir -p /tmp/shots && (cp logcat.txt /tmp/shots/ || echo none > /tmp/shots/none.txt)
-          find app/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} /tmp/shots/ \; || true
-          cd /tmp/shots && git init -q -b test-screenshots && git add -A
-          git -c user.name=build -c user.email=build@localhost commit -qm "Run ${{ github.run_number }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" test-screenshots
-
-      - name: Publish the installable app
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-${{ github.run_number }}" PerfectShot.apk \
-            --target "${{ github.sha }}" \
-            --title "PerfectShot test build ${{ github.run_number }}" \
-            --notes "Tap PerfectShot.apk below on your phone to install."
+      - run: |
+          B=https://dl.google.com/android/maven2/androidx/camera/camera-video/1.8.0-alpha01
+          curl -sfO $B/camera-video-1.8.0-alpha01-sources.jar; curl -sfO $B/camera-video-1.8.0-alpha01.pom; curl -sfO $B/camera-video-1.8.0-alpha01.aar
+          grep -A3 -i 'kotlin' *.pom | head -20; unzip -p *.aar AndroidManifest.xml | grep -i sdk; unzip -p *.aar META-INF/com/android/build/gradle/aar-metadata.properties
+          mkdir s; cd s; unzip -qo ../*sources.jar; find . -iname '*Audio*'
+          for f in AudioProcessor PassthroughAudioProcessor AudioStats; do for x in $(find . -name "$f.*"); do echo "=== $x"; sed '1,16d' $x; done; done
+          for x in $(find . -name "AudioSource.*" -o -name "*AudioProcess*Pipeline*" -o -name "AudioProcessing*"); do echo "=== $x"; sed '1,16d' $x; done
+          R=$(find . -name 'Recorder.*' | head -1); grep -n -i 'audio' $R | head -400
