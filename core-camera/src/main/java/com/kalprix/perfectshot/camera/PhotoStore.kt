@@ -1,11 +1,14 @@
 package com.kalprix.perfectshot.camera
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.util.Size
 import androidx.camera.core.ImageCapture
@@ -33,19 +36,42 @@ object PhotoStore {
         ).build()
     }
 
+    /** The newest photo or video taken with this app that is still in the gallery. */
+    suspend fun latest(context: Context): Uri? = withContext(Dispatchers.IO) {
+        listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .mapNotNull { album -> runCatching { newestIn(context, album) }.getOrNull() }
+            .maxByOrNull { it.second }
+            ?.first
+    }
+
+    private fun newestIn(context: Context, album: Uri): Pair<Uri, Long>? = context.contentResolver.query(
+        album,
+        arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_ADDED),
+        "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+        arrayOf("PerfectShot_%"),
+        "${MediaStore.MediaColumns.DATE_ADDED} DESC, ${MediaStore.MediaColumns._ID} DESC",
+    )?.use { rows ->
+        if (rows.moveToFirst()) ContentUris.withAppendedId(album, rows.getLong(0)) to rows.getLong(1) else null
+    }
+
+    fun freeBytes(): Long = runCatching {
+        StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+    }.getOrDefault(Long.MAX_VALUE)
+
     /** A small preview of a saved photo, or null if the phone can't make one. */
     suspend fun thumbnail(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 context.contentResolver.loadThumbnail(uri, Size(256, 256), null)
             } else {
+                val resolver = context.contentResolver
+                val id = requireNotNull(uri.lastPathSegment).toLong()
                 @Suppress("DEPRECATION")
-                MediaStore.Images.Thumbnails.getThumbnail(
-                    context.contentResolver,
-                    requireNotNull(uri.lastPathSegment).toLong(),
-                    MediaStore.Images.Thumbnails.MINI_KIND,
-                    null,
-                )
+                if (resolver.getType(uri).orEmpty().startsWith("video")) {
+                    MediaStore.Video.Thumbnails.getThumbnail(resolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null)
+                } else {
+                    MediaStore.Images.Thumbnails.getThumbnail(resolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null)
+                }
             }
         }.getOrNull()
     }

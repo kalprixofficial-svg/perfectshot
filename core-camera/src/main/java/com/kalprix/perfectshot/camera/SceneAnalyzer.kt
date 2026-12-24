@@ -15,7 +15,6 @@ import com.kalprix.perfectshot.scene.FrameMapper
 import com.kalprix.perfectshot.scene.LightMap
 import com.kalprix.perfectshot.scene.SubjectDetector
 
-private const val MIN_FRAME_GAP_MS = 90L
 private const val COLUMNS = 36
 private const val ROWS = 64
 
@@ -29,6 +28,8 @@ class SceneAnalyzer(
     private val mirrored: Boolean,
     /** Turn needed to make the picture upright for how the phone is being held. */
     private val uprightTurn: () -> Int,
+    /** Shortest time between looks, or null to stop looking, for when the phone is too hot. */
+    private val gapMs: () -> Long?,
     private val onFrame: (SceneFrame) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private val detector get() = SubjectDetector.shared
@@ -41,7 +42,8 @@ class SceneAnalyzer(
         image.use { frame ->
             val now = SystemClock.elapsedRealtime()
             val media = frame.image
-            if (media == null || now - lastAt < MIN_FRAME_GAP_MS) return
+            val gap = gapMs()
+            if (media == null || gap == null || now - lastAt < gap) return
             lastAt = now
 
             if (!started) detector.startFresh()

@@ -30,7 +30,10 @@ class CapabilityReader(context: Context) {
     private val context = context.applicationContext
     private val manager = this.context.getSystemService(CameraManager::class.java)
 
-    suspend fun read(): DeviceCapabilities = withContext(Dispatchers.IO) {
+    /** Just the lenses, which is quick enough to do each time the camera starts. */
+    suspend fun readLenses(): List<CameraCapabilities> = withContext(Dispatchers.IO) { lenses() }
+
+    private fun lenses(): List<CameraCapabilities> {
         val listed = ask(emptyArray<String>()) { manager.cameraIdList }
         val lenses = mutableListOf<CameraCapabilities>()
         for (id in listed) ask(null) { lens(id, listed = true) }?.let(lenses::add)
@@ -45,11 +48,15 @@ class CapabilityReader(context: Context) {
                 ask(null, quiet = true) { lens(id, listed = false) }?.let(lenses::add)
             }
         }
+        return lenses
+    }
+
+    suspend fun read(): DeviceCapabilities = withContext(Dispatchers.IO) {
         DeviceCapabilities(
             phone = "${Build.MANUFACTURER} ${Build.MODEL}",
             android = Build.VERSION.RELEASE,
             sdk = Build.VERSION.SDK_INT,
-            lenses = lenses,
+            lenses = lenses(),
             together = if (Build.VERSION.SDK_INT >= 30) {
                 ask(emptyList()) { manager.concurrentCameraIds.map { it.toSet() } }
             } else {
