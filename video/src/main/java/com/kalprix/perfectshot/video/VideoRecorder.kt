@@ -43,7 +43,7 @@ class VideoRecorder(context: Context) {
         var steady = false
         val sizes = VideoCodec.entries.associateWith { codec ->
             runCatching {
-                val able = Recorder.getVideoCapabilities(info, codec.type)
+                val able = Recorder.getVideoCapabilities(info, codec.type) ?: return@runCatching emptySet<VideoSize>()
                 steady = steady || able.isStabilizationSupported
                 able.getSupportedQualities(DynamicRange.SDR).mapNotNull { quality ->
                     QUALITIES.entries.firstOrNull { it.value == quality }?.key
