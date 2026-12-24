@@ -231,7 +231,7 @@ class CameraController(
     var isDark by mutableStateOf(false)
         private set
     /** False after a pinch, until the user taps the zoom button or switches camera. */
-    var autoZoom by mutableStateOf(true)
+    var autoZoom by mutableStateOf(!saved.pro)
         private set
 
     private val zoomObserver = Observer<ZoomState> {
@@ -421,7 +421,7 @@ class CameraController(
 
     private fun changeCamera(lens: ZoomStop? = null) {
         extraLens = lens
-        autoZoom = lens == null
+        autoZoom = lens == null && !isPro
         manualEv = null
         tracker.reset()
         darkSense.reset()
@@ -484,7 +484,7 @@ class CameraController(
         val capture = imageCapture ?: return
         // Night and HDR photos gather light over time; a flash would spoil them.
         // A flash needs the camera's own exposure, so it is off once that is set by hand.
-        val noFlash = inSpecialMode || (isPro && shot.anyManualExposure)
+        val noFlash = inSpecialMode || (isPro && shot.held)
         val light = if (noFlash) Light.NONE else chooseLight(settings.flash, hasFlash, isFront, isDark, torch)
         if (light == Light.SCREEN) capture.screenFlash = previewView.screenFlash
         capture.flashMode = when (light) {
@@ -534,7 +534,7 @@ class CameraController(
     }
 
     /** Exposure compensation does nothing once both ISO and shutter are set by hand. */
-    val evWorks: Boolean get() = evRange.endInclusive > evRange.start && !(isPro && shot.fullyManual)
+    val evWorks: Boolean get() = evRange.endInclusive > evRange.start && !(isPro && (shot.fullyManual || shot.exposureLock))
 
     val canSetExposure: Boolean get() = lens.let { it != null && it.manualSensor && it.iso != null && it.shutterNs != null }
 
@@ -572,11 +572,33 @@ class CameraController(
 
     val canLockExposure: Boolean get() = lens?.exposureLock == true && !shot.anyManualExposure
 
+    /** Holds the very ISO and shutter in use now, which works even where a camera's own lock doesn't. */
     fun lockExposure(on: Boolean) {
-        if (on && !canLockExposure) return
-        remember(shot.copy(exposureLock = on))
-        askCamera()
-        if (on) confirm("Exposure lock") { it.exposureLocked }
+        val active = camera ?: return
+        if (!on) {
+            if (!shot.exposureLock) return
+            remember(shot.copy(exposureLock = false))
+            chosenExposure = null
+            applyExposure(active, manualEv ?: 0f)
+            askCamera()
+            return
+        }
+        if (!canLockExposure || exposing) return
+        val now = readback
+        remember(shot.copy(exposureLock = true))
+        if (canSetExposure && now?.iso != null && now.shutterNs != null) {
+            chosenExposure = now.iso to now.shutterNs
+            askCamera()
+            confirm("Exposure lock") { back ->
+                val asked = chosenExposure
+                if (asked == null || back.iso == null || back.shutterNs == null) return@confirm null
+                abs(back.iso - asked.first) <= asked.first * 0.1 && abs(back.shutterNs - asked.second) <= asked.second * 0.1
+            }
+        } else {
+            chosenExposure = null
+            askCamera()
+            confirm("Exposure lock") { it.exposureLocked }
+        }
     }
 
     fun setMetering(metering: Metering) {
@@ -650,7 +672,7 @@ class CameraController(
             return
         }
         val isoRange = lens?.iso
-        val exposure = chosenExposure.takeIf { shot.anyManualExposure && canSetExposure && isoRange != null }?.let { (iso, ns) ->
+        val exposure = chosenExposure.takeIf { shot.held && canSetExposure && isoRange != null }?.let { (iso, ns) ->
             if (stillShutter) iso to ns else previewExposure(iso, ns, isoRange!!)
         }
         // Keeps the maker's own colour tuning, taken from what the camera last used.
@@ -719,11 +741,16 @@ class CameraController(
     }
 
     /** Reads back what the camera really did, and says so if a setting was ignored. */
-    private fun confirm(name: String, afterMs: Long = 1500, check: (Readback) -> Boolean?) {
+    private fun confirm(name: String, afterMs: Long = 700, check: (Readback) -> Boolean?) {
         checks[name]?.cancel()
         checks[name] = owner.lifecycleScope.launch {
-            delay(afterMs)
-            val answer = readback?.let(check)
+            var answer: Boolean? = null
+            // Cameras take a moment to obey, and slow phones longer, so give it a fair chance.
+            for (attempt in 0 until 10) {
+                delay(if (attempt == 0) afterMs else 400)
+                answer = readback?.let(check)
+                if (answer == true) break
+            }
             Log.i(TAG, "Confirmed $name: $answer")
             if (answer == false) notice = Notice("$name was not applied by this phone")
         }
@@ -952,7 +979,7 @@ class CameraController(
         if (photosInProgress >= MAX_PHOTOS_IN_PROGRESS) return
         val mode = photoMode
         val flashWillFire = settings.flash == FlashChoice.ON || (settings.flash == FlashChoice.AUTO && isDark)
-        if (settings.redEye && hasFlash && flashWillFire && !(isPro && shot.anyManualExposure) && !torch && photosInProgress == 0) {
+        if (settings.redEye && hasFlash && flashWillFire && !(isPro && shot.held) && !torch && photosInProgress == 0) {
             takeRedEyePhoto(onShutter)
         } else if (mode != PhotoMode.NORMAL && photosInProgress == 0) {
             takeSpecialPhoto(mode, onShutter)
@@ -1052,7 +1079,7 @@ class CameraController(
         prepareLight()
         Log.i(TAG, "Taking photo: flash mode ${capture.flashMode}")
         photosInProgress++
-        val slow = chosenExposure?.takeIf { isPro && shot.anyManualExposure && it.second > PREVIEW_LONGEST_NS }
+        val slow = chosenExposure?.takeIf { isPro && shot.held && it.second > PREVIEW_LONGEST_NS }
         if (slow != null) {
             exposing = true
             val seconds = slow.second / 1e9
@@ -1313,7 +1340,8 @@ class CameraController(
         val isoRange = lens?.iso
         val shutterRange = lens?.shutterNs
         if (isPro) {
-            var fitted = shot
+            // A lock belongs to the moment it was made, so it does not survive a restart.
+            var fitted = shot.copy(exposureLock = false)
             if (!canSetExposure || isoRange == null || shutterRange == null) {
                 fitted = fitted.copy(iso = null, shutterNs = null)
             } else {

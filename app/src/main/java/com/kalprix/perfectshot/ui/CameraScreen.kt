@@ -63,6 +63,7 @@ import com.kalprix.perfectshot.camera.zoomLabel
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.CameraSettings
 import com.kalprix.perfectshot.settings.FlashChoice
+import com.kalprix.perfectshot.settings.GridStyle
 import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.SettingsStore
@@ -74,7 +75,7 @@ import kotlinx.coroutines.launch
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
 
-enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER }
+enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES }
 
 @Composable
 fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport: () -> Unit) {
@@ -332,7 +333,7 @@ private fun TopBar(
 @Composable
 private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onOpen: (Panel) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        val hand = camera.shot.anyManualExposure
+        val hand = camera.shot.held
         val flash = if (hand) FlashChoice.OFF else camera.settings.flash
         QuickButton(
             "Flash",
@@ -344,8 +345,8 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
         QuickButton(
             "Metering",
             R.drawable.ic_exposure,
-            if (camera.shot.exposureLock && !hand) "Locked" else camera.shot.metering.label,
-            active = open == Panel.METER || (camera.shot.exposureLock && !hand),
+            if (camera.shot.exposureLock) "Locked" else camera.shot.metering.label,
+            active = open == Panel.METER || camera.shot.exposureLock,
             turn = turn,
         ) { onOpen(Panel.METER) }
         QuickButton(
@@ -355,6 +356,14 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
             active = open == Panel.SHAPE,
             turn = turn,
         ) { onOpen(Panel.SHAPE) }
+        val guides = camera.settings.run { grid != GridStyle.NONE || centreMark || symmetry || level }
+        QuickButton(
+            "Guides",
+            R.drawable.ic_grid,
+            if (guides) "On" else "Off",
+            active = open == Panel.GUIDES || guides,
+            turn = turn,
+        ) { onOpen(Panel.GUIDES) }
     }
 }
 

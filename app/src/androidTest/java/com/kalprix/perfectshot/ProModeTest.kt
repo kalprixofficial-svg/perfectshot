@@ -66,7 +66,7 @@ class ProModeTest : PhoneTest() {
         val iso = turn("ISO", 5)
         picture("p-iso")
         tapOn(starting("Shutter: "))
-        val shutter = turn("Shutter", -8)
+        val shutter = turn("Shutter", 11) // Slower: saved values below 1/1000 are rounded by the virtual phone.
         picture("p-shutter")
         tapOn(starting("EV: "))
         assertTrue(appears(By.text(Pattern.compile("Has no effect.*")), 10))
@@ -75,11 +75,11 @@ class ProModeTest : PhoneTest() {
         takePhoto()
         Log.i("PerfectShotTest", "Asked ISO $iso, $shutter; saved ISO ${exif(ExifInterface.TAG_ISO_SPEED_RATINGS)}, ${exif(ExifInterface.TAG_EXPOSURE_TIME)} s")
         assertEquals(iso.toDouble(), exif(ExifInterface.TAG_ISO_SPEED_RATINGS), iso.toDouble() * .05)
-        assertEquals(seconds(shutter), exif(ExifInterface.TAG_EXPOSURE_TIME), seconds(shutter) * .1)
+        assertEquals(seconds(shutter), exif(ExifInterface.TAG_EXPOSURE_TIME), seconds(shutter) * .1 + 1e-4)
 
         // Slower than the live view can show, so this checks the switch to the real value.
         tapOn(starting("Shutter: "))
-        val slow = turn("Shutter", 25)
+        val slow = turn("Shutter", 14)
         tapOn(starting("Shutter: "))
         takePhoto()
         Log.i("PerfectShotTest", "Asked $slow; saved ${exif(ExifInterface.TAG_EXPOSURE_TIME)} s")
@@ -135,9 +135,13 @@ class ProModeTest : PhoneTest() {
 
     @Test
     fun sizesRawAndGuidesWork() = app("files") {
-        tapOn(starting("Picture: "))
+        tapOn(starting("Guides: "))
         tapOn(By.desc("Grid Thirds"))
+        tapOn(By.desc("Centre mark"))
         tapOn(By.desc("Horizon level"))
+        assertTrue("No level shown", appears(By.desc(Pattern.compile("Level|Tilted .*")), 15))
+        picture("p-guides")
+        tapOn(starting("Picture: "))
         picture("p-picture")
         val offered = phone.findObjects(starting("Size ")).map { it.contentDescription }
         Log.i("PerfectShotTest", "Sizes: $offered")

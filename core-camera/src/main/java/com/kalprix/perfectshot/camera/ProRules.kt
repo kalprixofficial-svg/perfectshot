@@ -31,6 +31,8 @@ data class ManualShot(
     val fullyManual get() = iso != null && shutterNs != null
     val halfManual get() = (iso != null) != (shutterNs != null)
     val anyManualExposure get() = iso != null || shutterNs != null
+    /** True whenever ISO and shutter are no longer the camera's to choose, by hand or by lock. */
+    val held get() = anyManualExposure || exposureLock
 }
 
 private val ISO_STOPS = listOf(

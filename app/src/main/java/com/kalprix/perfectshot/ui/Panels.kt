@@ -78,6 +78,7 @@ fun ControlPanel(panel: Panel, camera: CameraController, modifier: Modifier = Mo
             Panel.PRO_FOCUS -> ProFocusPanel(camera)
             Panel.PRO_WB -> ProColourPanel(camera)
             Panel.METER -> MeterPanel(camera)
+            Panel.GUIDES -> GuidesPanel(camera)
         }
     }
 }
@@ -91,7 +92,7 @@ private fun PanelCard(modifier: Modifier = Modifier, content: @Composable () -> 
             .background(Color(0xF217171A), RoundedCornerShape(22.dp))
             // Swallows touches, so nothing behind the panel is pressed by accident.
             .pointerInput(Unit) { detectTapGestures { } }
-            .heightIn(max = 400.dp)
+            .heightIn(max = 440.dp)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -121,7 +122,7 @@ private fun FlashPanel(camera: CameraController) {
     val hasLight = camera.hasFlash
     val screenLight = !hasLight && camera.isFront
     val photo = !camera.isVideo
-    val byHand = camera.isPro && camera.shot.anyManualExposure
+    val byHand = camera.isPro && camera.shot.held
     Choices {
         FlashChoice.entries.forEach { choice ->
             Chip(
@@ -184,7 +185,7 @@ private fun ExposurePanel(camera: CameraController) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Title("Brightness " + (camera.manualEv?.let(::evText) ?: "Auto"), able)
-            Reason(if (able) "Darker or brighter than the camera would choose" else if (range.endInclusive > range.start) "Has no effect while both ISO and shutter are set by hand" else "This lens has no exposure compensation")
+            Reason(if (able) "Darker or brighter than the camera would choose" else if (range.endInclusive > range.start) "Has no effect while ISO and shutter are both fixed" else "This lens has no exposure compensation")
         }
         Chip("Auto", selected = camera.manualEv == null, enabled = able, onClick = { camera.changeEv(null) }, description = "Automatic exposure")
     }
@@ -302,6 +303,11 @@ private fun ShapePanel(camera: CameraController) {
         )
     }
 
+    if (!camera.isPro) GuidesPanel(camera) // Professional Mode has its own button for these.
+}
+
+@Composable
+fun GuidesPanel(camera: CameraController) {
     val settings = camera.settings
     Title("Grid")
     Choices {
