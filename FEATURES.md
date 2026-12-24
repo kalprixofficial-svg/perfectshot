@@ -12,15 +12,15 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | A1 | Live preview | Working |  |
-| A2 | Photo / video switch, mode selector | Not started |  |
-| A3 | Shutter / record button | Partly working | Shutter works; no video recording yet |
+| A2 | Photo / video switch, mode selector | Partly working | Photo and Video; other modes are added as they are built |
+| A3 | Shutter / record button | Working |  |
 | A4 | Front / rear switch | Working |  |
-| A5 | Zoom buttons and pinch | Partly working | Pinch and auto zoom work; no 0.5x/1x/2x buttons |
+| A5 | Zoom buttons and pinch | Working | Shows only this phone's real lenses, plus digital steps up to twice the best lens |
 | A6 | Flash control | Working | Auto, on, off |
-| A7 | Gallery thumbnail | Partly working | Opens the last shot; empty after the app restarts |
-| A8 | Shortcuts | Not started |  |
-| A9 | Quick exposure, focus, white balance | Not started |  |
-| A10 | Portrait and landscape layouts | Partly working | Sideways photos save upright; the controls don't turn |
+| A7 | Gallery thumbnail | Working | Also finds the last shot after a restart |
+| A8 | Shortcuts | Partly working | Settings; Pro Mode comes in stage 2 and the AI Assistant in stage 4 |
+| A9 | Quick exposure, focus, white balance | Working | Checked against what the camera reports |
+| A10 | Portrait and landscape layouts | Working | Buttons, panels and photos turn with the phone; the scene and mode labels stay put |
 
 ## B. Two interfaces
 
@@ -56,7 +56,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | D1 | ISO | Not started |  |
 | D2 | Shutter speed | Not started |  |
 | D3 | Aperture | Unsupported on my phone | Fixed-aperture lenses; the value will be shown as information |
-| D4 | Exposure compensation | Partly working | The app adjusts it; no slider |
+| D4 | Exposure compensation | Working | Slider, checked against the camera |
 | D5 | AE lock | Not started |  |
 | D6 | Metering modes | Partly working | Meters on the subject; no choice of mode |
 | D7 | Highlights and shadows | Not started |  |
@@ -68,7 +68,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | E1 | Autofocus single / continuous | Partly working | Both used automatically; no choice |
 | E2 | Manual focus | Not started |  |
 | E3 | Touch to focus | Working |  |
-| E4 | Focus lock | Not started |  |
+| E4 | Focus lock | Working | Checked against the camera |
 | E5 | Macro focus | Not started |  |
 | E6 | Face detection | Working |  |
 | E7 | Eye detection | Not started |  |
@@ -80,7 +80,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | F1 | Auto white balance | Working | The phone's own |
-| F2 | Presets | Not started |  |
+| F2 | Presets | Working | Checked against the camera; presets a lens lacks are greyed out |
 | F3 | Kelvin | Not started |  |
 | F4 | Tint | Not started |  |
 | F5 | Saturation, contrast, sharpness | Not started |  |
@@ -108,7 +108,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | H1 | All resolutions | Partly working | One size used; no choice |
-| H2 | Aspect ratios | Partly working | Full Screen only |
+| H2 | Aspect ratios | Working | 4:3 by default |
 | H3 | Formats | Partly working | JPEG only |
 | H4 | HDR optimisation | Partly working | Protects bright skies and backlit faces |
 | H5 | Noise reduction | Not started | The phone's default only |
@@ -120,7 +120,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| I1 | Resolutions | Not started | 8K is beyond this phone |
+| I1 | Resolutions | Partly working | Standard video up to 1080p; choices come in stage 3 |
 | I2 | Frame rates | Not started | Depends on the device report |
 | I3 | Valid combinations only | Not started | Data now collected by the capability detector |
 | I4 | Manual video controls | Not started |  |
@@ -129,7 +129,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | I7 | Log recording | Not started | Not expected on this phone |
 | I8 | Flat profile | Not started |  |
 | I9 | Video modes | Not started |  |
-| I10 | Pause, timer, safe saving | Not started |  |
+| I10 | Pause, timer, safe saving | Partly working | Timer, and safe saving when storage, heat or leaving the app ends a recording; no pause |
 
 ## J. Stabilisation
 
@@ -173,10 +173,10 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | M1 | Flash auto / on / off | Working |  |
-| M2 | Torch | Not started | On and off only; brightness needs Android 13 |
-| M3 | Red-eye reduction | Not started |  |
-| M4 | Screen flash | Not started |  |
-| M5 | Flash exposure | Not started |  |
+| M2 | Torch | Working | On and off; brightness needs Android 13 |
+| M3 | Red-eye reduction | Working (software) | Shines the light before the flash so pupils shrink |
+| M4 | Screen flash | Working | For a front camera without a flash |
+| M5 | Flash exposure | Unsupported on my phone | Needs Android 15 |
 
 ## N. AI assistant
 
@@ -200,7 +200,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| O1 | Save settings | Not started |  |
+| O1 | Save settings | Working | Can be switched off |
 | O2 | Shutter sound | Not started |  |
 | O3 | Location tagging | Not started |  |
 | O4 | Watermark | Not started |  |
@@ -211,16 +211,16 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | O9 | Defaults | Not started |  |
 | O10 | Orientation | Not started |  |
 | O11 | Keep screen awake | Partly working | Always on; no switch |
-| O12 | Reset | Not started |  |
+| O12 | Reset | Working |  |
 
 ## P. Reliability
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | P1 | Permissions | Working |  |
-| P2 | Error recovery | Partly working | Busy camera, full storage and returning to the app; calls and disconnects untested |
+| P2 | Error recovery | Partly working | Busy camera, full storage, leaving the app and a Try again button; phone calls untested |
 | P3 | Smooth, no crashes | Partly working | Restart stress test passes on a virtual phone |
-| P4 | Respond to heat | Not started |  |
+| P4 | Respond to heat | Partly working | Slows, then pauses scene analysis; stops recording if very hot. No frame-rate step yet |
 | P5 | Release camera and sensors | Working |  |
 
 ## Earlier plan

@@ -130,7 +130,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
         Box(
             Modifier
                 .align(Alignment.TopCenter)
-                .then(if (belowTopBar) Modifier.statusBarsPadding().padding(top = 60.dp) else Modifier)
+                .then(if (belowTopBar) Modifier.statusBarsPadding().padding(top = 54.dp) else Modifier)
                 .then(if (ratio == null) Modifier.fillMaxSize() else Modifier.aspectRatio(ratio))
                 .clipToBounds(),
         ) {
@@ -174,9 +174,9 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 14.dp),
+                .padding(bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             NoticePill(camera.notice?.text)
             if (camera.turn == 0) panel?.let { ControlPanel(it, camera, Modifier.padding(horizontal = 14.dp)) }
@@ -264,7 +264,7 @@ private fun TopBar(
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 12.dp)
-            .height(60.dp),
+            .height(54.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

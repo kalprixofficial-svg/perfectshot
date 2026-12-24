@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -216,8 +217,10 @@ fun NoticePill(text: String?, modifier: Modifier = Modifier) {
             text = text ?: shown,
             color = Color.White,
             modifier = Modifier
-                .background(Glass, CircleShape)
+                .padding(horizontal = 24.dp)
+                .background(Glass, RoundedCornerShape(20.dp))
                 .padding(horizontal = 18.dp, vertical = 10.dp),
+            textAlign = TextAlign.Center,
         )
     }
 }

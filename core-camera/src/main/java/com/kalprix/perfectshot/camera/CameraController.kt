@@ -741,6 +741,7 @@ class CameraController(
             return
         }
         prepareLight()
+        Log.i(TAG, "Taking photo: flash mode ${capture.flashMode}")
         photosInProgress++
         capture.takePicture(
             PhotoStore.newPhoto(appContext.contentResolver),
@@ -906,7 +907,7 @@ class CameraController(
     private fun useCamera(active: Camera, capture: ImageCapture?) {
         camera = active
         imageCapture = capture
-        hasFlash = active.cameraInfo.hasFlashUnit()
+        hasFlash = active.cameraInfo.hasFlashUnit() && !testNoFlash
         lenses = realLenses(appContext, active.cameraInfo)
         val id = active.cameraInfo.cameraId()
         lens = allLenses.firstOrNull { it.id == id }
@@ -968,5 +969,9 @@ class CameraController(
         /** Automated tests set this to see the app as if the phone were held sideways. */
         @VisibleForTesting
         var testTurn: Int? = null
+
+        /** Automated tests set this to act like a front camera without a flash. */
+        @VisibleForTesting
+        var testNoFlash = false
     }
 }

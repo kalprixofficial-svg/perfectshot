@@ -57,7 +57,7 @@ jobs:
           WANTED=$(grep -rhE '^\s*@Test' app/src/androidTest | wc -l)
           RAN=$(grep -rhoE '<testcase ' app/build/outputs/androidTest-results/connected --include='*.xml' | wc -l)
           echo "$RAN of $WANTED tests ran"
-          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 12
+          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 13
 
       - name: Keep screenshots and logs
         if: always()

@@ -76,7 +76,32 @@ class StageOneTest : PhoneTest() {
         tapOn(By.desc("Flash On"))
         tapOn(starting("Flash: "))
         takePhoto()
-        picture("s1-after-screen-flash")
+
+        tapOn(starting("Flash: "))
+        tapOn(By.desc("Red-eye reduction"))
+        tapOn(starting("Flash: "))
+        takePhoto() // The light comes on first, so this takes a second longer.
+    }
+
+    @Test
+    fun screenLightsUpWhenThereIsNoFrontFlash() {
+        CameraController.testNoFlash = true
+        try {
+            app("screen-flash") {
+                tapOn(By.desc("Switch camera"))
+                Thread.sleep(3000)
+                tapOn(starting("Flash: "))
+                assertTrue(appears(By.text(Pattern.compile(".*the screen lights up.*")), 10))
+                picture("s1-no-flash")
+                tapOn(By.desc("Flash On"))
+                tapOn(starting("Flash: "))
+                takePhoto()
+                takePhoto() // The screen must be back to normal and ready again.
+                picture("s1-after-screen-flash")
+            }
+        } finally {
+            CameraController.testNoFlash = false
+        }
     }
 
     @Test
@@ -161,6 +186,7 @@ class StageOneTest : PhoneTest() {
         try {
             app("sideways") {
                 tapOn(starting("Shape: "))
+                Thread.sleep(3000)
                 picture("s1-sideways")
                 tapOn(By.desc("Shape 1:1"))
                 assertTrue("The turned panel can't be used", appears(By.desc("Shape: 1:1"), 10))
