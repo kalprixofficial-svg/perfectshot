@@ -154,7 +154,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | K5 | Wind noise reduction | Working (software) | Cuts deep rumble, two strengths |
 | K6 | Noise reduction | Working (software) | Lowers steady noise such as fans, two strengths |
 | K7 | Voice enhancement | Working (software) | Clear voice: lifts speech and evens out its loudness |
-| K8 | Level meter and gain | Working | Level meter before and during recording; gain from -12 to +24 dB with overload protection |
+| K8 | Level meter and gain | Working | Level meter before and during recording; gain from -12 to +24 dB with overload protection. To change gain while recording, start with an effect on |
 | K9 | Spatial audio | Unsupported on my phone | Needs four or more microphone channels; the phone offers apps two |
 
 ## L. Portrait
@@ -230,6 +230,8 @@ Stage 2 was built in two parts, both finished. 2A: Professional Mode, exposure, 
 ## Stage 3 split
 
 3A: sizes, frame rates, codec, quality, stabilisation, manual controls, looks and pause in video. 3B: audio (K). 3C: special video modes, action, horizon lock and tripod detection (I9, J4-J7).
+
+Sound effects (K1, K4-K7, gain) were accurate in saved files, but on the slow virtual phone they could lose the last few seconds of sound; the app then says so. Whether my phone keeps up needs a check. With every effect off, sound takes the ordinary path and is complete.
 
 Sound processing needs CameraX 1.8.0-alpha01, a test version, chosen by me on 25 December 2026. Move to the stable 1.8 when it is out. Picking an external microphone uses a CameraX setting meant for its own use; check it at each update.
 
