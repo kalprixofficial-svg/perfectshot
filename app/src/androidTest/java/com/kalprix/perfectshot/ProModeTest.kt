@@ -139,8 +139,9 @@ class ProModeTest : PhoneTest() {
         tapOn(By.desc("Grid Thirds"))
         tapOn(By.desc("Centre mark"))
         tapOn(By.desc("Horizon level"))
-        assertTrue("No level shown", appears(By.desc(Pattern.compile("Level|Tilted .*")), 15))
         picture("p-guides")
+        tapOn(starting("Guides: ")) // The open panel covers the level.
+        assertTrue("No level shown", appears(By.desc(Pattern.compile("Level|Tilted .*")), 15))
         tapOn(starting("Picture: "))
         picture("p-picture")
         val offered = phone.findObjects(starting("Size ")).map { it.contentDescription }

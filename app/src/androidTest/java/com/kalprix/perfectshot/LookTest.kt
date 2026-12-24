@@ -1,7 +1,6 @@
 package com.kalprix.perfectshot
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.ExifInterface
 import android.provider.MediaStore
@@ -95,26 +94,43 @@ class LookTest : PhoneTest() {
         }
     }
 
+    private fun gaps(a: List<Triple<Int, Int, Int>>, b: List<Triple<Int, Int, Int>>) =
+        a.zip(b).map { (p, q) -> maxOf(abs(p.first - q.first), abs(p.second - q.second), abs(p.third - q.third)) }
+
+    /** One spot may sit on an edge in the virtual camera's blocky scene, so the middle value counts. */
+    private fun List<Int>.middle() = sorted()[size / 2]
+
+    private fun look(at: List<Triple<Int, Int, Int>>, look: Look) = at.map { (r, g, b) ->
+        val (x, y, z) = look.numbers().apply(r / 255f, g / 255f, b / 255f)
+        Triple((x * 255).toInt(), (y * 255).toInt(), (z * 255).toInt())
+    }
+
+    /**
+     * This virtual camera's photos differ a little from its own live view, even untouched. So each
+     * is compared with its own untouched picture: the look must change both in exactly the same way.
+     */
     @Test
-    fun savedPhotoMatchesTheLiveView() {
+    fun theLookIsTheSameOnScreenAndInThePhoto() {
+        var plainLive = emptyList<Triple<Int, Int, Int>>()
+        var plainSaved = emptyList<Triple<Int, Int, Int>>()
         for (look in listOf(Look(), Look(ColourProfile.MONO), Look(ColourProfile.WARM, contrast = 40), Look(ColourProfile.FLAT))) {
             app("match-${look.profile}", pro.copy(look = look)) {
-                // Fixes the exposure, so that the live view and the photo see the same light.
-                tapOn(By.desc(Pattern.compile("Metering: .*")))
-                tapOn(By.desc("Exposure lock on"))
-                tapOn(By.desc(Pattern.compile("Metering: .*")))
-                Thread.sleep(3000)
                 picture("l-${look.profile}")
                 val live = livePicture()
                 takePhoto()
                 val saved = savedPicture()
-                val gaps = live.zip(saved).map { (a, b) -> maxOf(abs(a.first - b.first), abs(a.second - b.second), abs(a.third - b.third)) }
-                Log.i("PerfectShotTest", "Match ${look.profile}: differences $gaps, live $live, saved $saved")
+                if (look.untouched) {
+                    plainLive = live
+                    plainSaved = saved
+                }
+                val onScreen = gaps(live, look(plainLive, look))
+                val inPhoto = gaps(saved, look(plainSaved, look))
+                Log.i("PerfectShotTest", "Match ${look.profile}: on screen $onScreen, in photo $inPhoto")
+                assertTrue("${look.profile} on screen: $onScreen", onScreen.middle() <= 10)
+                assertTrue("${look.profile} in photo: $inPhoto", inPhoto.middle() <= 10)
                 if (look.profile == ColourProfile.MONO) {
                     assertTrue("Not grey: $saved", saved.all { (r, g, b) -> maxOf(r, g, b) - minOf(r, g, b) <= 4 })
                 }
-                // One spot may sit on an edge in this blocky scene, so the middle value is judged.
-                assertTrue("${look.profile}: $gaps", gaps.sorted()[gaps.size / 2] <= 14)
             }
         }
     }
@@ -133,15 +149,17 @@ class LookTest : PhoneTest() {
             assertTrue("$saved", saved.isNotEmpty())
             val iso = resolver.openInputStream(uri)!!.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ISO_SPEED_RATINGS, -1) }
             assertTrue("ISO was lost", iso > 0)
-            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, size) }
-            assertTrue("Not upright: ${size.outWidth} x ${size.outHeight}", size.outHeight > size.outWidth)
+            // Read the way a gallery does, which applies the file's own rotation.
+            val source = android.graphics.ImageDecoder.createSource(resolver, uri)
+            val photo = android.graphics.ImageDecoder.decodeBitmap(source)
+            assertTrue("Not upright: ${photo.width} x ${photo.height}", photo.height > photo.width)
         }
     }
 
     @Test
     fun toolsShowOnScreenButNeverInPhotos() = app("tools", pro) {
-        val plain = livePicture()
+        takePhoto()
+        val plain = savedPicture()
         tapOn(By.desc(Pattern.compile("Guides: .*")))
         for (tool in listOf("Histogram", "Zebra", "Clipping")) tapOn(By.desc(tool))
         picture("l-tools-panel")
@@ -153,10 +171,13 @@ class LookTest : PhoneTest() {
         picture("l-tools")
         takePhoto()
         val saved = savedPicture()
-        val gaps = plain.zip(saved).map { (a, b) -> maxOf(abs(a.first - b.first), abs(a.second - b.second), abs(a.third - b.third)) }
-        Log.i("PerfectShotTest", "Tools: photo against plain live view $gaps")
-        assertTrue("Marks reached the photo: $gaps", gaps.sorted()[gaps.size / 2] <= 20)
+        val difference = gaps(plain, saved)
+        Log.i("PerfectShotTest", "Tools: photo with tools on against one without $difference")
+        assertTrue("Marks reached the photo: $difference", difference.middle() <= 6)
         tapOn(By.desc(Pattern.compile("Look: .*")))
+        tapOn(By.desc("Look Vivid"))
+        tapOn(By.desc("Adjust Shadows"))
+        Thread.sleep(1500)
         picture("l-look-panel")
         assertEquals(Peaking.HIGH, SettingsStore.session!!.peaking)
     }

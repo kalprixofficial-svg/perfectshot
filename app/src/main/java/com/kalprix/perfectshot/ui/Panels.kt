@@ -93,7 +93,7 @@ private fun PanelCard(modifier: Modifier = Modifier, content: @Composable () -> 
             .background(Color(0xF217171A), RoundedCornerShape(22.dp))
             // Swallows touches, so nothing behind the panel is pressed by accident.
             .pointerInput(Unit) { detectTapGestures { } }
-            .heightIn(max = 440.dp)
+            .heightIn(max = 420.dp)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
