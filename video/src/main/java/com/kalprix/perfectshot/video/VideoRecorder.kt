@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import android.util.Range
+import androidx.camera.core.CameraInfo
+import androidx.camera.core.DynamicRange
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
@@ -18,11 +21,14 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
+import com.kalprix.perfectshot.settings.VideoCodec
+import com.kalprix.perfectshot.settings.VideoSettings
+import com.kalprix.perfectshot.settings.VideoSize
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Records standard video to the gallery. */
+/** Records video to the gallery. */
 class VideoRecorder(context: Context) {
     private val context = context.applicationContext
     private var recording: Recording? = null
@@ -32,23 +38,51 @@ class VideoRecorder(context: Context) {
     fun hasSoundPermission() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    fun newUseCase(): VideoCapture<Recorder> = VideoCapture.withOutput(
-        Recorder.Builder()
+    /** Which sizes can be recorded with each codec, and whether the camera can steady them. */
+    fun abilities(info: CameraInfo): Pair<Map<VideoCodec, Set<VideoSize>>, Boolean> {
+        var steady = false
+        val sizes = VideoCodec.entries.associateWith { codec ->
+            runCatching {
+                val able = Recorder.getVideoCapabilities(info, codec.type)
+                steady = steady || able.isStabilizationSupported
+                able.getSupportedQualities(DynamicRange.SDR).mapNotNull { quality ->
+                    QUALITIES.entries.firstOrNull { it.value == quality }?.key
+                }.toSet()
+            }.getOrDefault(emptySet())
+        }
+        return sizes to steady
+    }
+
+    /** [holdRate] is false when the camera can only keep the frame rate with a hand-set exposure. */
+    fun newUseCase(video: VideoSettings, holdRate: Boolean): VideoCapture<Recorder> {
+        val quality = QUALITIES[video.size] ?: Quality.FHD
+        val recorder = Recorder.Builder()
             .setQualitySelector(
-                QualitySelector.fromOrderedList(
-                    listOf(Quality.FHD, Quality.HD, Quality.SD),
-                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
-                ),
+                QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality)),
             )
-            .build(),
-    )
+            .setVideoMimeType(video.codec.type)
+            .setTargetVideoEncodingBitRate(bitRate(video))
+            .build()
+        val builder = VideoCapture.Builder(recorder)
+        if (holdRate) builder.setTargetFrameRate(Range(video.fps, video.fps))
+        if (video.steady.electronic) builder.setVideoStabilizationEnabled(true)
+        return builder.build()
+    }
+
+    fun pause() {
+        recording?.pause()
+    }
+
+    fun resume() {
+        recording?.resume()
+    }
 
     /**
      * [onFinished] always runs once: with the saved video, or null if nothing could be kept.
      * A recording cut short, such as by leaving the app, is still saved up to that point.
      */
     @SuppressLint("MissingPermission") // Sound is only switched on when it has been allowed.
-    fun start(video: VideoCapture<Recorder>, onSeconds: (Int) -> Unit, onFinished: (Uri?) -> Unit) {
+    fun start(video: VideoCapture<Recorder>, onSeconds: (Int) -> Unit, onPaused: (Boolean) -> Unit, onFinished: (Uri?) -> Unit) {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val details = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "PerfectShot_$stamp.mp4")
@@ -67,6 +101,8 @@ class VideoRecorder(context: Context) {
                 when (event) {
                     is VideoRecordEvent.Status ->
                         onSeconds((event.recordingStats.recordedDurationNanos / 1_000_000_000).toInt())
+                    is VideoRecordEvent.Pause -> onPaused(true)
+                    is VideoRecordEvent.Resume -> onPaused(false)
                     is VideoRecordEvent.Finalize -> {
                         recording = null
                         if (event.hasError()) {
@@ -83,5 +119,14 @@ class VideoRecorder(context: Context) {
 
     fun stop() {
         recording?.stop()
+    }
+
+    private companion object {
+        val QUALITIES = mapOf(
+            VideoSize.HD to Quality.HD,
+            VideoSize.FHD to Quality.FHD,
+            VideoSize.QHD to Quality.QHD,
+            VideoSize.UHD to Quality.UHD,
+        )
     }
 }

@@ -11,6 +11,7 @@ import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.RggbChannelVector
 import android.os.Build
 import android.util.Log
+import android.util.Range
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -64,6 +65,9 @@ class Readback(
     val focusDistance: Float?,
     val gains: RggbChannelVector?,
     val colourTransform: ColorSpaceTransform?,
+    val optical: Int?,
+    val electronic: Int?,
+    val frameNs: Long?,
 )
 
 @OptIn(ExperimentalCamera2Interop::class)
@@ -96,6 +100,9 @@ fun Preview.Builder.watchResults(onResult: (Readback) -> Unit): Preview.Builder 
                         focusDistance = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
                         gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS),
                         colourTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM),
+                        optical = result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE),
+                        electronic = result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE),
+                        frameNs = result.get(CaptureResult.SENSOR_FRAME_DURATION),
                     ),
                 )
             }
@@ -128,6 +135,9 @@ class DirectRequest(
     val exposureLock: Boolean = false,
     val focusDistance: Float? = null,
     val macroFocus: Boolean = false,
+    /** Frames per second to hold, for video. */
+    val fps: Int? = null,
+    val optical: Boolean? = null,
 )
 
 /** Replaces whatever was asked before, so leaving something out hands it back to the camera. */
@@ -149,7 +159,16 @@ fun CameraControl.ask(want: DirectRequest) {
         set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
         set(CaptureRequest.SENSOR_SENSITIVITY, iso)
         set(CaptureRequest.SENSOR_EXPOSURE_TIME, ns)
-        set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(ns, 33_333_333L))
+        set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(ns, 1_000_000_000L / (want.fps ?: 30)))
+    }
+    if (want.fps != null && want.exposure == null) {
+        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(want.fps, want.fps))
+    }
+    want.optical?.let {
+        set(
+            CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+            if (it) CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF,
+        )
     }
     if (want.exposureLock) set(CaptureRequest.CONTROL_AE_LOCK, true)
     if (want.focusDistance != null) {

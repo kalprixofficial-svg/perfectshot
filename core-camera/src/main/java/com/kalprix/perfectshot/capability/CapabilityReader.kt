@@ -164,6 +164,7 @@ class CapabilityReader(context: Context) {
             faceDetection = c.get(C.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)
                 ?.any { it != M.STATISTICS_FACE_DETECT_MODE_OFF } == true,
             colour = ask(null) { colour(c) },
+            paces = c.get(C.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty().map { it.lower..it.upper },
         )
     }
 

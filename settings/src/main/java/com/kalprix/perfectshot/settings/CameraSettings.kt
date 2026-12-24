@@ -63,6 +63,7 @@ data class CameraSettings(
     val zebra: Int = 0,
     val clipping: Boolean = false,
     val peaking: Peaking = Peaking.OFF,
+    val video: VideoSettings = VideoSettings(),
 )
 
 private val Context.store by preferencesDataStore("camera")
@@ -104,6 +105,13 @@ class SettingsStore(context: Context) {
                 zebra = saved[ZEBRA] ?: normal.zebra,
                 clipping = saved[CLIPPING] ?: normal.clipping,
                 peaking = saved.choice(PEAKING, normal.peaking),
+                video = VideoSettings(
+                    size = saved.choice(VIDEO_SIZE, normal.video.size),
+                    fps = saved[VIDEO_FPS] ?: normal.video.fps,
+                    codec = saved.choice(VIDEO_CODEC, normal.video.codec),
+                    quality = saved.choice(VIDEO_QUALITY, normal.video.quality),
+                    steady = saved.choice(VIDEO_STEADY, normal.video.steady),
+                ),
             )
         }
         found.also { session = it }
@@ -140,6 +148,11 @@ class SettingsStore(context: Context) {
                 it[ZEBRA] = settings.zebra
                 it[CLIPPING] = settings.clipping
                 it[PEAKING] = settings.peaking.name
+                it[VIDEO_SIZE] = settings.video.size.name
+                it[VIDEO_FPS] = settings.video.fps
+                it[VIDEO_CODEC] = settings.video.codec.name
+                it[VIDEO_QUALITY] = settings.video.quality.name
+                it[VIDEO_STEADY] = settings.video.steady.name
             }
         } catch (e: IOException) {
             Log.w("PerfectShot", "Settings could not be saved", e)
@@ -178,5 +191,10 @@ class SettingsStore(context: Context) {
         private val ZEBRA = intPreferencesKey("zebra")
         private val CLIPPING = booleanPreferencesKey("clipping")
         private val PEAKING = stringPreferencesKey("peaking")
+        private val VIDEO_SIZE = stringPreferencesKey("video_size")
+        private val VIDEO_FPS = intPreferencesKey("video_fps")
+        private val VIDEO_CODEC = stringPreferencesKey("video_codec")
+        private val VIDEO_QUALITY = stringPreferencesKey("video_quality")
+        private val VIDEO_STEADY = stringPreferencesKey("video_steady")
     }
 }

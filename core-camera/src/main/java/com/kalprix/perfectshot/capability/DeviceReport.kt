@@ -78,6 +78,7 @@ fun DeviceCapabilities.report(): List<ReportSection> = buildList {
                     ReportRow("Exposure priority modes", lens.exposurePriority.joinToString().ifEmpty { "None; the app must do this itself" }),
                     ReportRow("Photo sizes", photoText(lens)),
                     ReportRow("Video", videoText(lens)),
+                    ReportRow("Frame rate ranges", lens.paces.joinToString { "${it.first}-${it.last}" }.ifEmpty { "None" }),
                     ReportRow(
                         "Processing",
                         "noise ${lens.noiseReduction} modes, sharpening ${lens.sharpening} modes, " +

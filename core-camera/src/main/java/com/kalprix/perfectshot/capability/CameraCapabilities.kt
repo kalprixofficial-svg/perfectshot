@@ -52,6 +52,8 @@ data class CameraCapabilities(
     val lensCorrection: Boolean = false,
     val faceDetection: Boolean = false,
     val colour: ColourCalibration? = null,
+    /** Frame rate ranges the camera can be held to. */
+    val paces: List<IntRange> = emptyList(),
 ) {
     /** The focal length this would be on a full-size camera, which is how lenses are compared. */
     val equivalentMm: Float?

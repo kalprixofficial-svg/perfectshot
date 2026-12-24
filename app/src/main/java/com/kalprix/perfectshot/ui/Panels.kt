@@ -80,6 +80,7 @@ fun ControlPanel(panel: Panel, camera: CameraController, modifier: Modifier = Mo
             Panel.METER -> MeterPanel(camera)
             Panel.GUIDES -> GuidesPanel(camera)
             Panel.LOOK -> LookPanel(camera)
+            Panel.VIDEO -> VideoPanel(camera)
         }
     }
 }

@@ -157,7 +157,7 @@ fun IsoPanel(camera: CameraController) {
 
 @Composable
 fun ShutterPanel(camera: CameraController) {
-    val range = camera.lens?.shutterNs
+    val range = camera.shutterRange
     val able = camera.canSetExposure && range != null
     val stops = if (range != null) shutterStops(range) else listOf(10_000_000L)
     val now = camera.shot.shutterNs ?: camera.liveExposure?.second ?: stops.first()
@@ -166,6 +166,7 @@ fun ShutterPanel(camera: CameraController) {
         "Shutter speed",
         when {
             !able -> "This lens does not let apps set shutter speed"
+            camera.isVideo -> "For natural movement, use about 1/${camera.video.fps * 2}"
             slow -> "Rest the phone on something. The live view shows an estimate."
             else -> "Fast freezes movement; slow lets in more light"
         },

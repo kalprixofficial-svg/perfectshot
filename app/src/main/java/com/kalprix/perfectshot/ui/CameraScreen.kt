@@ -70,6 +70,7 @@ import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.SettingsStore
 import com.kalprix.perfectshot.settings.WhiteBalance
+import com.kalprix.perfectshot.video.timeText
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,7 +78,7 @@ import kotlinx.coroutines.launch
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
 
-enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK }
+enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK, VIDEO }
 
 @Composable
 fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport: () -> Unit) {
@@ -201,7 +202,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             NoticePill(camera.notice?.text)
             if (camera.turn == 0) panel?.let { ControlPanel(it, camera, Modifier.padding(horizontal = 14.dp)) }
             ZoomRow(camera, turn)
-            if (recording == null) {
+            run {
                 val open: (Panel) -> Unit = { panel = if (panel == it) null else it }
                 if (camera.isPro) {
                     ProRow(camera, panel, turn, open)
@@ -209,9 +210,11 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 } else {
                     QuickRow(camera, panel, turn, open)
                 }
-                ModeRow(camera) {
-                    panel = null
-                    camera.setMode(it)
+                if (recording == null) {
+                    ModeRow(camera) {
+                        panel = null
+                        camera.setMode(it)
+                    }
                 }
             }
             Row(
@@ -243,7 +246,16 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                         }
                     },
                 )
-                if (camera.canFlip && recording == null) {
+                if (recording != null) {
+                    RoundButton(if (camera.isPaused) "Resume recording" else "Pause recording", onClick = camera::togglePause) {
+                        Icon(
+                            painterResource(if (camera.isPaused) R.drawable.ic_resume else R.drawable.ic_pause),
+                            null,
+                            Modifier.rotate(turn),
+                            tint = Color.White,
+                        )
+                    }
+                } else if (camera.canFlip) {
                     RoundButton("Switch camera", onClick = camera::flip) {
                         Icon(painterResource(R.drawable.ic_flip), null, Modifier.rotate(turn), tint = Color.White)
                     }
@@ -302,7 +314,7 @@ private fun TopBar(
             }
             if (camera.isPro) ExposureMeter(camera.meter) else SceneLabel(
                 text = if (camera.isVideo) {
-                    CameraMode.VIDEO.label
+                    "Video · ${timeText(camera.videoSecondsLeft)} left"
                 } else {
                     sceneText(camera.tracked.scene, camera.photoMode, camera.isDark)
                 },
@@ -312,15 +324,15 @@ private fun TopBar(
             Spacer(Modifier.size(48.dp))
             val time = String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
             Text(
-                time,
+                (if (camera.isPaused) "Paused " else "") + time + " · ${timeText(camera.videoSecondsLeft)} left",
                 color = Color.White,
                 modifier = Modifier
                     .background(RecordRed, CircleShape)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics { contentDescription = "Recording $time" },
+                    .semantics { contentDescription = (if (camera.isPaused) "Paused " else "Recording ") + time },
             )
         }
-        if (seconds == null && !camera.isVideo) {
+        if (seconds == null) {
             Chip(
                 "Pro",
                 selected = camera.isPro,
@@ -343,7 +355,7 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
         QuickButton(
             "Flash",
             if (!camera.torch && flash == FlashChoice.OFF) R.drawable.ic_flash_off else R.drawable.ic_flash_on,
-            if (camera.torch) "Torch" else flash.label,
+            if (camera.torch) "Torch" else if (camera.isVideo) "Off" else flash.label,
             active = open == Panel.FLASH || camera.torch,
             turn = turn,
         ) { onOpen(Panel.FLASH) }
@@ -354,7 +366,7 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
             active = open == Panel.METER || camera.shot.exposureLock,
             turn = turn,
         ) { onOpen(Panel.METER) }
-        QuickButton(
+        if (camera.isVideo) VideoButton(camera, open, turn, onOpen) else QuickButton(
             "Picture",
             R.drawable.ic_shape,
             camera.settings.shape.label + when (camera.format) {
@@ -454,10 +466,10 @@ private fun QuickRow(camera: CameraController, open: Panel?, turn: Float, onOpen
             active = open == Panel.COLOUR || colour != WhiteBalance.AUTO,
             turn = turn,
         ) { onOpen(Panel.COLOUR) }
-        QuickButton(
+        if (camera.isVideo) VideoButton(camera, open, turn, onOpen) else QuickButton(
             "Shape",
             R.drawable.ic_shape,
-            if (camera.isVideo) "16:9" else settings.shape.label,
+            settings.shape.label,
             active = open == Panel.SHAPE,
             turn = turn,
         ) { onOpen(Panel.SHAPE) }

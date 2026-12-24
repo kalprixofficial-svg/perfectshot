@@ -32,7 +32,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     api(project(":ai"))
     api(project(":settings"))
-    implementation(project(":video"))
+    api(project(":video"))
     implementation(project(":processing"))
 
     testImplementation("junit:junit:4.13.2")

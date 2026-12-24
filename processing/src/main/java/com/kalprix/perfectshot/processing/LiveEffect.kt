@@ -20,8 +20,8 @@ import java.util.concurrent.Executor
 import kotlin.math.max
 
 /** Puts the look and the on-screen tools onto the live view, on the graphics chip. */
-class LiveEffect private constructor(worker: LiveWorker, onProblem: (Throwable) -> Unit) :
-    CameraEffect(PREVIEW, worker.executor, worker, { onProblem(it) }) {
+class LiveEffect private constructor(targets: Int, worker: LiveWorker, onProblem: (Throwable) -> Unit) :
+    CameraEffect(targets, worker.executor, worker, { onProblem(it) }) {
 
     companion object {
         private val worker by lazy { LiveWorker() }
@@ -32,7 +32,9 @@ class LiveEffect private constructor(worker: LiveWorker, onProblem: (Throwable) 
             worker.tools = tools
         }
 
-        fun create(onProblem: (Throwable) -> Unit) = LiveEffect(worker, onProblem)
+        /** With [video], recordings get the look as well, but never the on-screen tools. */
+        fun create(video: Boolean, onProblem: (Throwable) -> Unit) =
+            LiveEffect(if (video) PREVIEW or VIDEO_CAPTURE else PREVIEW, worker, onProblem)
     }
 }
 
@@ -42,6 +44,7 @@ internal class LiveWorker : SurfaceProcessor {
 
     @Volatile var numbers = Look().numbers()
     @Volatile var tools = LiveTools()
+    private val noTools = LiveTools()
 
     private var gl: Gl? = null
     private var program: LookProgram? = null
@@ -127,7 +130,7 @@ internal class LiveWorker : SurfaceProcessor {
                 val size = output.size
                 GLES20.glViewport(0, 0, size.width, size.height)
                 val (x, y) = sharpenStep(size.width, size.height)
-                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, placed, x, y, numbers, tools)
+                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, placed, x, y, numbers, if (output.targets and CameraEffect.VIDEO_CAPTURE == 0) tools else noTools)
                 EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), surface, frames.timestamp)
                 gl.show(surface)
                 drawn = true
