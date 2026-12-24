@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -133,6 +134,7 @@ fun Chip(
             .semantics {
                 contentDescription = description
                 this.selected = selected
+                if (!enabled) disabled()
             }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,

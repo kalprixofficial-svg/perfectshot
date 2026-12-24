@@ -78,6 +78,7 @@ import com.kalprix.perfectshot.settings.Look
 import com.kalprix.perfectshot.settings.Peaking
 import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
+import com.kalprix.perfectshot.settings.Steady
 import com.kalprix.perfectshot.settings.VideoSettings
 import com.kalprix.perfectshot.settings.VideoSize
 import com.kalprix.perfectshot.settings.WhiteBalance
@@ -1304,7 +1305,7 @@ class CameraController(
         }
     }
 
-    private enum class Setup { FULL, NO_ANALYSIS, BASIC, VIDEO_FULL, VIDEO }
+    private enum class Setup { FULL, NO_ANALYSIS, BASIC, VIDEO_FULL, VIDEO, VIDEO_PLAIN }
 
     private fun bind() {
         val cameras = provider ?: return
@@ -1313,7 +1314,7 @@ class CameraController(
         boundSize = Size(previewView.width, previewView.height)
         val bound = if (isVideo) {
             val setups = if (isPro) listOf(Setup.VIDEO_FULL, Setup.VIDEO) else listOf(Setup.VIDEO)
-            setups.any { tryBind(cameras, it) } || plainVideo { tryBind(cameras, Setup.VIDEO) }
+            setups.any { tryBind(cameras, it) } || plainVideo { tryBind(cameras, Setup.VIDEO_PLAIN) }
         } else {
             val setups = listOf(Setup.FULL, Setup.NO_ANALYSIS, Setup.BASIC)
             setups.any { tryBind(cameras, it) } || dropRaw { setups.any { tryBind(cameras, it) } }
@@ -1323,10 +1324,11 @@ class CameraController(
 
     /** If the phone refuses the chosen video, goes back to the ordinary kind and says so. */
     private fun plainVideo(again: () -> Boolean): Boolean {
-        if (settings.video == VideoSettings()) return false
-        notice = Notice("This phone can't record ${video.size.label} at ${video.fps} like that, so it's back to 1080p")
-        settings = settings.copy(video = VideoSettings())
-        return again()
+        val refused = video
+        settings = settings.copy(video = VideoSettings(steady = Steady.OFF))
+        if (!again()) return false
+        notice = Notice("This phone refused ${refused.size.label} at ${refused.fps} with those settings, so it's on basic video", important = true)
+        return true
     }
 
     /** If the phone can't start with RAW, goes back to JPEG and says so. */
@@ -1339,8 +1341,8 @@ class CameraController(
 
     private fun tryBind(cameras: ProcessCameraProvider, setup: Setup): Boolean = attempt("$setup") {
         clearCamera(cameras)
-        if (setup == Setup.VIDEO || setup == Setup.VIDEO_FULL) {
-            bindVideo(cameras, look = setup == Setup.VIDEO_FULL)
+        if (setup in setOf(Setup.VIDEO, Setup.VIDEO_FULL, Setup.VIDEO_PLAIN)) {
+            bindVideo(cameras, look = setup == Setup.VIDEO_FULL, plain = setup == Setup.VIDEO_PLAIN)
             return@attempt
         }
         val info = cameras.getCameraInfo(selector())
@@ -1428,7 +1430,7 @@ class CameraController(
     }
 
     /** With [look], recordings get the colour look, and the picture is measured for the meter. */
-    private fun bindVideo(cameras: ProcessCameraProvider, look: Boolean) {
+    private fun bindVideo(cameras: ProcessCameraProvider, look: Boolean, plain: Boolean) {
         val info = cameras.getCameraInfo(selector())
         lens = allLenses.firstOrNull { it.id == info.cameraId() }
         val (sizes, electronic) = recorder.abilities(info)
@@ -1445,7 +1447,7 @@ class CameraController(
             )
         }
         val plan = video
-        val holds = videoOffer.pace(plan.size, plan.fps) == Pace.STEADY
+        val holds = !plain && videoOffer.pace(plan.size, plan.fps) == Pace.STEADY
         Log.i(TAG, "Video plan: $plan, holds rate: $holds, offer: $videoOffer")
 
         val preview = Preview.Builder()

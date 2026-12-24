@@ -27,7 +27,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | B1 | Simple Mode | Working |  |
-| B2 | Professional Mode | Partly working | All photo controls; video controls come in stage 3 |
+| B2 | Professional Mode | Partly working | All photo and standard video controls; audio and special video modes come next |
 | B3 | One-tap switching | Working | Hand-set values wait for the next visit |
 
 ## C. Photo modes
@@ -120,24 +120,24 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| I1 | Resolutions | Partly working | Standard video up to 1080p; 4K offered on the rear only; 2K and 8K not offered |
-| I2 | Frame rates | Not started | 24, 25 and 30, plus 240 (1080p) and 480 (720p) slow motion, rear only; 50, 60 and 120 not offered |
-| I3 | Valid combinations only | Not started | Data now collected by the capability detector |
-| I4 | Manual video controls | Not started |  |
-| I5 | Bitrate and codec | Not started | H.264 and HEVC; no AV1 encoder |
+| I1 | Resolutions | Working | 720p, 1080p and 4K rear; 720p and 1080p front; 2K and 8K not offered. 4K could not be tried on the virtual phone |
+| I2 | Frame rates | Partly working | 30, plus 24 and 25 where the camera can hold them; 50, 60 and 120 not offered; slow motion (240 and 480) comes in 3C |
+| I3 | Valid combinations only | Working | Greyed out with the reason, for each lens |
+| I4 | Manual video controls | Working | Also while recording |
+| I5 | Bitrate and codec | Partly working | H.264 checked in saved files, with three quality levels; HEVC needs a check on the real phone; no AV1 encoder |
 | I6 | HDR video | Unsupported on my phone | Needs Android 13 or later |
 | I7 | Log recording | Not started | Not expected on this phone |
-| I8 | Flat profile | Not started |  |
+| I8 | Flat profile | Working (software) | The Flat colour profile, in the recording too; not called Log |
 | I9 | Video modes | Not started |  |
-| I10 | Pause, timer, safe saving | Partly working | Timer, and safe saving when storage, heat or leaving the app ends a recording; no pause |
+| I10 | Pause, timer, safe saving | Working | Pause, timer, time left, and safe saving when storage, battery or heat is critical |
 
 ## J. Stabilisation
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| J1 | Optical | Not started | Offered on the rear only |
-| J2 | Electronic | Not started | Offered on both cameras |
-| J3 | Hybrid | Not started |  |
+| J1 | Optical | Partly working | Built, rear only; needs a check on the real phone |
+| J2 | Electronic | Partly working | Built, both cameras; needs a check on the real phone |
+| J3 | Hybrid | Partly working | Built, rear only; needs a check on the real phone |
 | J4 | Action | Not started |  |
 | J5 | Horizon lock | Not started |  |
 | J6 | Photo anti-shake | Not started |  |
@@ -226,6 +226,12 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 ## Stage 2 split
 
 Stage 2 was built in two parts, both finished. 2A: Professional Mode, exposure, focus, white balance, guides, sizes, RAW. 2B: D7, E9, F5-F7, G1-G3 and HEIC.
+
+## Stage 3 split
+
+3A: sizes, frame rates, codec, quality, stabilisation, manual controls, looks and pause in video. 3B: audio (K). 3C: special video modes, action, horizon lock and tripod detection (I9, J4-J7).
+
+In Pro video, zebra, clipping and peaking are drawn on a separate, coarser screen layer, so that they are never recorded.
 
 ## Earlier plan
 
