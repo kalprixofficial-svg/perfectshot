@@ -37,17 +37,17 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | C1 | Auto Photo | Partly working | Recognises scenes and sets the camera; no auto-capture |
 | C2 | Pro / Manual | Not started |  |
 | C3 | Portrait | Not started |  |
-| C4 | Night | Partly working | Uses the maker's night mode if offered; no multi-frame merging |
+| C4 | Night | Not started | The phone offers apps no maker's night mode, so the app will merge several photos itself (stage 5) |
 | C5 | Panorama | Not started |  |
-| C6 | Macro | Not started | The macro lens is the ultra-wide, which may be blocked for apps |
-| C7 | High Resolution | Not started | Depends on whether 48 MP is offered to apps |
-| C8 | HDR | Partly working | Uses the maker's HDR mode if offered; no merging of our own |
+| C6 | Macro | Not started | Ultra-wide macro lens is not offered to apps; the main lens focuses down to about 8 cm |
+| C7 | High Resolution | Unsupported on my phone | Largest photo offered to apps: 12 MP rear, 16 MP front |
+| C8 | HDR | Not started | The phone offers apps no maker's HDR mode, so the app will merge several photos itself (stage 5) |
 | C9 | Long Exposure | Not started |  |
 | C10 | Burst | Not started |  |
 | C11 | Food | Partly working | Recognised and framed; no food look |
 | C12 | Document Scanner | Not started | Pages are recognised only |
 | C13 | Action | Not started |  |
-| C14 | Dual Camera | Not started | Depends on the device report |
+| C14 | Dual Camera | Unsupported on my phone | The phone cannot run front and rear cameras together |
 
 ## D. Exposure
 
@@ -55,7 +55,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 |---|---|---|---|
 | D1 | ISO | Not started |  |
 | D2 | Shutter speed | Not started |  |
-| D3 | Aperture | Unsupported on my phone | Fixed-aperture lenses; the value will be shown as information |
+| D3 | Aperture | Unsupported on my phone | Fixed at f/1.65 rear and f/2.0 front; will be shown as information |
 | D4 | Exposure compensation | Working | Slider, checked against the camera |
 | D5 | AE lock | Not started |  |
 | D6 | Metering modes | Partly working | Meters on the subject; no choice of mode |
@@ -66,7 +66,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | E1 | Autofocus single / continuous | Partly working | Both used automatically; no choice |
-| E2 | Manual focus | Not started |  |
+| E2 | Manual focus | Not started | Rear only, down to about 8 cm; the front lens has fixed focus |
 | E3 | Touch to focus | Working |  |
 | E4 | Focus lock | Working | Checked against the camera |
 | E5 | Macro focus | Not started |  |
@@ -107,24 +107,24 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| H1 | All resolutions | Partly working | One size used; no choice |
+| H1 | All resolutions | Partly working | One size used; up to 12 MP rear and 16 MP front are available |
 | H2 | Aspect ratios | Working | 4:3 by default |
-| H3 | Formats | Partly working | JPEG only |
+| H3 | Formats | Partly working | JPEG only so far; RAW offered on both cameras; HEIC not offered by the camera, so it would be converted in software |
 | H4 | HDR optimisation | Partly working | Protects bright skies and backlit faces |
 | H5 | Noise reduction | Not started | The phone's default only |
 | H6 | Sharpening | Not started | The phone's default only |
-| H7 | Lens correction | Not started |  |
+| H7 | Lens correction | Not started | Not in the camera; would be software |
 | H8 | AI enhancement | Not started |  |
 
 ## I. Video
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| I1 | Resolutions | Partly working | Standard video up to 1080p; choices come in stage 3 |
-| I2 | Frame rates | Not started | Depends on the device report |
+| I1 | Resolutions | Partly working | Standard video up to 1080p; 4K offered on the rear only; 2K and 8K not offered |
+| I2 | Frame rates | Not started | 24, 25 and 30, plus 240 (1080p) and 480 (720p) slow motion, rear only; 50, 60 and 120 not offered |
 | I3 | Valid combinations only | Not started | Data now collected by the capability detector |
 | I4 | Manual video controls | Not started |  |
-| I5 | Bitrate and codec | Not started | No AV1 encoder expected |
+| I5 | Bitrate and codec | Not started | H.264 and HEVC; no AV1 encoder |
 | I6 | HDR video | Unsupported on my phone | Needs Android 13 or later |
 | I7 | Log recording | Not started | Not expected on this phone |
 | I8 | Flat profile | Not started |  |
@@ -135,8 +135,8 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| J1 | Optical | Not started |  |
-| J2 | Electronic | Not started |  |
+| J1 | Optical | Not started | Offered on the rear only |
+| J2 | Electronic | Not started | Offered on both cameras |
 | J3 | Hybrid | Not started |  |
 | J4 | Action | Not started |  |
 | J5 | Horizon lock | Not started |  |
