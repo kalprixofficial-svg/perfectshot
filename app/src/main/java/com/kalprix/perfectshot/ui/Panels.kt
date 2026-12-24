@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import com.kalprix.perfectshot.camera.CameraController
-import com.kalprix.perfectshot.camera.Flash
 import com.kalprix.perfectshot.settings.FlashChoice
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.WhiteBalance

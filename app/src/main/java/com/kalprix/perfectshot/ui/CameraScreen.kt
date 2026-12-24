@@ -59,7 +59,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kalprix.perfectshot.R
 import com.kalprix.perfectshot.camera.CameraController
-import com.kalprix.perfectshot.camera.Flash
 import com.kalprix.perfectshot.camera.zoomLabel
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.CameraSettings
