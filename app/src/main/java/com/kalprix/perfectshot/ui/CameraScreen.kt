@@ -160,7 +160,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             )
 
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Guides(camera.settings, camera.tilt, camera.turn)
+                Guides(camera.settings, { camera.tilt }, camera.turn)
             }
             SubjectOutline(camera.tracked)
             focusTap?.let { FocusRing(it.position) }

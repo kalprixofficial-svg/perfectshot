@@ -18,7 +18,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | A5 | Zoom buttons and pinch | Working | Shows only this phone's real lenses, plus digital steps up to twice the best lens |
 | A6 | Flash control | Working | Auto, on, off |
 | A7 | Gallery thumbnail | Working | Also finds the last shot after a restart |
-| A8 | Shortcuts | Partly working | Settings; Pro Mode comes in stage 2 and the AI Assistant in stage 4 |
+| A8 | Shortcuts | Partly working | Settings and Pro Mode; the AI Assistant comes in stage 4 |
 | A9 | Quick exposure, focus, white balance | Working | Checked against what the camera reports |
 | A10 | Portrait and landscape layouts | Working | Buttons, panels and photos turn with the phone; the scene and mode labels stay put |
 
@@ -26,23 +26,23 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| B1 | Simple Mode | Partly working | The current screen is its starting point |
-| B2 | Professional Mode | Not started |  |
-| B3 | One-tap switching | Not started |  |
+| B1 | Simple Mode | Working |  |
+| B2 | Professional Mode | Partly working | All stage 2A photo controls; looks, histogram and peaking come in 2B, video controls in stage 3 |
+| B3 | One-tap switching | Working | Hand-set values wait for the next visit |
 
 ## C. Photo modes
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | C1 | Auto Photo | Partly working | Recognises scenes and sets the camera; no auto-capture |
-| C2 | Pro / Manual | Not started |  |
+| C2 | Pro / Manual | Working | Photos |
 | C3 | Portrait | Not started |  |
 | C4 | Night | Not started | The phone offers apps no maker's night mode, so the app will merge several photos itself (stage 5) |
 | C5 | Panorama | Not started |  |
 | C6 | Macro | Not started | Ultra-wide macro lens is not offered to apps; the main lens focuses down to about 8 cm |
 | C7 | High Resolution | Unsupported on my phone | Largest photo offered to apps: 12 MP rear, 16 MP front |
 | C8 | HDR | Not started | The phone offers apps no maker's HDR mode, so the app will merge several photos itself (stage 5) |
-| C9 | Long Exposure | Not started |  |
+| C9 | Long Exposure | Partly working | Real exposures up to 30 s in Pro Mode; no frame stacking beyond that |
 | C10 | Burst | Not started |  |
 | C11 | Food | Partly working | Recognised and framed; no food look |
 | C12 | Document Scanner | Not started | Pages are recognised only |
@@ -53,23 +53,23 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| D1 | ISO | Not started |  |
-| D2 | Shutter speed | Not started |  |
-| D3 | Aperture | Unsupported on my phone | Fixed at f/1.65 rear and f/2.0 front; will be shown as information |
+| D1 | ISO | Working | Checked against the camera and the saved photo |
+| D2 | Shutter speed | Working | Checked against the camera and the saved photo; the live view shows an estimate below 1/15 s |
+| D3 | Aperture | Unsupported on my phone | Fixed at f/1.65 rear and f/2.0 front; shown in the Metering panel |
 | D4 | Exposure compensation | Working | Slider, checked against the camera |
-| D5 | AE lock | Not started |  |
-| D6 | Metering modes | Partly working | Meters on the subject; no choice of mode |
+| D5 | AE lock | Working | Holds the exact ISO and shutter in use |
+| D6 | Metering modes | Working | Subject, matrix, centre and spot |
 | D7 | Highlights and shadows | Not started |  |
 
 ## E. Focus
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| E1 | Autofocus single / continuous | Partly working | Both used automatically; no choice |
-| E2 | Manual focus | Not started | Rear only, down to about 8 cm; the front lens has fixed focus |
+| E1 | Autofocus single / continuous | Working | Rear only; the front lens has fixed focus |
+| E2 | Manual focus | Working | Rear only, down to about 8 cm; the front lens has fixed focus |
 | E3 | Touch to focus | Working |  |
 | E4 | Focus lock | Working | Checked against the camera |
-| E5 | Macro focus | Not started |  |
+| E5 | Macro focus | Working | Rear only |
 | E6 | Face detection | Working |  |
 | E7 | Eye detection | Not started |  |
 | E8 | Subject tracking | Partly working | Follows the subject; refocuses when it moves enough |
@@ -81,8 +81,8 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 |---|---|---|---|
 | F1 | Auto white balance | Working | The phone's own |
 | F2 | Presets | Working | Checked against the camera; presets a lens lacks are greyed out |
-| F3 | Kelvin | Not started |  |
-| F4 | Tint | Not started |  |
+| F3 | Kelvin | Working | 2000 to 10000 K, using the lens maker's own colour calibration |
+| F4 | Tint | Working | Together with Kelvin |
 | F5 | Saturation, contrast, sharpness | Not started |  |
 | F6 | Colour profiles | Not started |  |
 | F7 | Monochrome | Not started |  |
@@ -94,11 +94,11 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | G1 | Histogram | Not started |  |
 | G2 | Zebra | Not started |  |
 | G3 | Clipping warnings | Not started |  |
-| G4 | Exposure meter | Not started |  |
-| G5 | Grids | Not started |  |
-| G6 | Centre marker | Not started |  |
-| G7 | Symmetry guide | Not started |  |
-| G8 | Horizon level | Not started |  |
+| G4 | Exposure meter | Working | The app's own measurement |
+| G5 | Grids | Working |  |
+| G6 | Centre marker | Working |  |
+| G7 | Symmetry guide | Working |  |
+| G8 | Horizon level | Working |  |
 | G9 | Subject tracking frame | Working |  |
 | G10 | Composition suggestions | Not started |  |
 | G11 | Automatic framing | Partly working | Auto zoom frames the subject; no guidance |
@@ -107,9 +107,9 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| H1 | All resolutions | Partly working | One size used; up to 12 MP rear and 16 MP front are available |
+| H1 | All resolutions | Working | Full 4:3 sizes; up to 12 MP rear and 16 MP front |
 | H2 | Aspect ratios | Working | 4:3 by default |
-| H3 | Formats | Partly working | JPEG only so far; RAW offered on both cameras; HEIC not offered by the camera, so it would be converted in software |
+| H3 | Formats | Partly working | JPEG, RAW and RAW + JPEG; HEIC comes in 2B |
 | H4 | HDR optimisation | Partly working | Protects bright skies and backlit faces |
 | H5 | Noise reduction | Not started | The phone's default only |
 | H6 | Sharpening | Not started | The phone's default only |
@@ -222,6 +222,10 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | P3 | Smooth, no crashes | Partly working | Restart stress test passes on a virtual phone |
 | P4 | Respond to heat | Partly working | Slows, then pauses scene analysis; stops recording if very hot. No frame-rate step yet |
 | P5 | Release camera and sensors | Working |  |
+
+## Stage 2 split
+
+Stage 2 is built in two parts. 2A: Professional Mode, exposure, focus, white balance, guides, sizes, RAW. 2B: D7, E9, F5-F7, G1-G3 and HEIC.
 
 ## Earlier plan
 

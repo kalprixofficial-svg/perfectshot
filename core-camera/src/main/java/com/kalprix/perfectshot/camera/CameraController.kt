@@ -192,7 +192,11 @@ class CameraController(
     private var spot: Pair<Float, Float>? = null
     private var filledAt = 0L
     private var liveValues: Job? = null
-    private val levelSensor = LevelSensor(appContext) { tilt = it }
+    private val levelSensor = LevelSensor(appContext) { new ->
+        // Half-degree steps are all the eye can use, and save a lot of redrawing.
+        val rounded = new?.let { (it * 2).roundToInt() / 2f }
+        if (rounded != tilt) tilt = rounded
+    }
 
     /** The user's own brightness correction, or null while the app decides. */
     var manualEv by mutableStateOf<Float?>(null)

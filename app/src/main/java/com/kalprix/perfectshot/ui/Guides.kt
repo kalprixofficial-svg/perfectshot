@@ -21,7 +21,7 @@ import kotlin.math.sin
 
 /** Lines to compose by. They are drawn on the screen only, so photos never contain them. */
 @Composable
-fun Guides(settings: CameraSettings, tilt: Float?, turn: Int) {
+fun Guides(settings: CameraSettings, tilt: () -> Float?, turn: Int) {
     Canvas(Modifier.fillMaxSize()) {
         val soft = Color.White.copy(alpha = 0.55f)
         val thin = 1.dp.toPx()
@@ -51,7 +51,14 @@ fun Guides(settings: CameraSettings, tilt: Float?, turn: Int) {
             drawLine(Color.White, center - Offset(0f, arm), center + Offset(0f, arm), thin * 1.5f)
         }
     }
-    if (settings.level && tilt != null) {
+    if (settings.level) HorizonLevel(tilt, turn)
+}
+
+/** On its own, so that only this small part redraws as the phone moves. */
+@Composable
+private fun HorizonLevel(read: () -> Float?, turn: Int) {
+    val tilt = read()
+    if (tilt != null) {
         val level = abs(tilt) < 1f
         val words = if (level) "Level" else String.format(Locale.US, "Tilted %.0f degrees", abs(tilt))
         Canvas(
