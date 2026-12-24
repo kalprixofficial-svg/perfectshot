@@ -27,7 +27,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | B1 | Simple Mode | Working |  |
-| B2 | Professional Mode | Partly working | All stage 2A photo controls; looks, histogram and peaking come in 2B, video controls in stage 3 |
+| B2 | Professional Mode | Partly working | All photo controls; video controls come in stage 3 |
 | B3 | One-tap switching | Working | Hand-set values wait for the next visit |
 
 ## C. Photo modes
@@ -59,7 +59,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | D4 | Exposure compensation | Working | Slider, checked against the camera |
 | D5 | AE lock | Working | Holds the exact ISO and shutter in use |
 | D6 | Metering modes | Working | Subject, matrix, centre and spot |
-| D7 | Highlights and shadows | Not started |  |
+| D7 | Highlights and shadows | Working (software) | Highlight and shadow sliders in the Look panel; same in the live view and the photo |
 
 ## E. Focus
 
@@ -73,7 +73,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | E6 | Face detection | Working |  |
 | E7 | Eye detection | Not started |  |
 | E8 | Subject tracking | Partly working | Follows the subject; refocuses when it moves enough |
-| E9 | Focus peaking | Not started |  |
+| E9 | Focus peaking | Working (software) | Red edges, two strengths; on screen only |
 
 ## F. White balance and colour
 
@@ -83,17 +83,17 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | F2 | Presets | Working | Checked against the camera; presets a lens lacks are greyed out |
 | F3 | Kelvin | Working | 2000 to 10000 K, using the lens maker's own colour calibration |
 | F4 | Tint | Working | Together with Kelvin |
-| F5 | Saturation, contrast, sharpness | Not started |  |
-| F6 | Colour profiles | Not started |  |
-| F7 | Monochrome | Not started |  |
+| F5 | Saturation, contrast, sharpness | Working (software) | Same in the live view and the photo; RAW files are left alone |
+| F6 | Colour profiles | Working (software) | Eight profiles, including Flat |
+| F7 | Monochrome | Working (software) | Two mono profiles |
 
 ## G. Tools and guides
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| G1 | Histogram | Not started |  |
-| G2 | Zebra | Not started |  |
-| G3 | Clipping warnings | Not started |  |
+| G1 | Histogram | Working | The camera's own picture, before any look |
+| G2 | Zebra | Working | Adjustable from 60 to 100% |
+| G3 | Clipping warnings | Working | Pink for lost highlights, blue for lost shadows |
 | G4 | Exposure meter | Working | The app's own measurement |
 | G5 | Grids | Working |  |
 | G6 | Centre marker | Working |  |
@@ -109,10 +109,10 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 |---|---|---|---|
 | H1 | All resolutions | Working | Full 4:3 sizes; up to 12 MP rear and 16 MP front |
 | H2 | Aspect ratios | Working | 4:3 by default |
-| H3 | Formats | Partly working | JPEG, RAW and RAW + JPEG; HEIC comes in 2B |
+| H3 | Formats | Working | JPEG, HEIC (converted in software), RAW, RAW + JPEG |
 | H4 | HDR optimisation | Partly working | Protects bright skies and backlit faces |
 | H5 | Noise reduction | Not started | The phone's default only |
-| H6 | Sharpening | Not started | The phone's default only |
+| H6 | Sharpening | Partly working | Sharpness slider in the Look panel; more in stage 5 |
 | H7 | Lens correction | Not started | Not in the camera; would be software |
 | H8 | AI enhancement | Not started |  |
 
@@ -225,7 +225,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 ## Stage 2 split
 
-Stage 2 is built in two parts. 2A: Professional Mode, exposure, focus, white balance, guides, sizes, RAW. 2B: D7, E9, F5-F7, G1-G3 and HEIC.
+Stage 2 was built in two parts, both finished. 2A: Professional Mode, exposure, focus, white balance, guides, sizes, RAW. 2B: D7, E9, F5-F7, G1-G3 and HEIC.
 
 ## Earlier plan
 
