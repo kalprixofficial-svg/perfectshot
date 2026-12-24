@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.kalprix.perfectshot.video"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -18,7 +18,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
-    val camerax = "1.7.0"
+    val camerax = "1.8.0-alpha01"
     api("androidx.camera:camera-video:$camerax")
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.core:core-ktx:1.17.0")

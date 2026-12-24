@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.kalprix.perfectshot.processing"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -18,7 +18,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
-    implementation("androidx.camera:camera-core:1.7.0")
+    implementation("androidx.camera:camera-core:1.8.0-alpha01")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("androidx.heifwriter:heifwriter:1.0.0")

@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.kalprix.perfectshot.settings"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -48,6 +48,8 @@ internal class Gl {
     }
 
     fun window(surface: Surface): EGLSurface {
+        // Some graphics drivers crash, rather than refuse, when the screen has just closed.
+        if (!surface.isValid) throw GlProblem("The screen has already closed")
         val made = try {
             EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
         } catch (e: IllegalArgumentException) {

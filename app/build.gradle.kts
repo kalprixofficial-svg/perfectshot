@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.kalprix.perfectshot"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.kalprix.perfectshot"
