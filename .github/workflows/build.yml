@@ -52,6 +52,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated
           script: adb shell settings put global hide_error_dialogs 1; ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
 
+      - name: Check that every test really ran
+        run: |
+          WANTED=$(grep -rhE '^\s*@Test' app/src/androidTest | wc -l)
+          RAN=$(grep -rhoE '<testcase ' app/build/outputs/androidTest-results/connected --include='*.xml' | wc -l)
+          echo "$RAN of $WANTED tests ran"
+          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 12
+
       - name: Keep screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
