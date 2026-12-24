@@ -11,6 +11,7 @@ import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
 import androidx.camera.core.CameraEffect
+import androidx.camera.core.ProcessingException
 import androidx.camera.core.SurfaceOutput
 import androidx.camera.core.SurfaceProcessor
 import androidx.camera.core.SurfaceRequest
@@ -58,8 +59,9 @@ internal class LiveWorker : SurfaceProcessor {
         try {
             ready().use()
         } catch (e: GlProblem) {
+            Log.e("PerfectShot", "Live effect can't start", e)
             request.willNotProvideSurface()
-            throw e
+            throw ProcessingException() // CameraX passes this on, and the app goes on without looks.
         }
         val texture = Gl.texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
         val frames = SurfaceTexture(texture)
@@ -72,37 +74,54 @@ internal class LiveWorker : SurfaceProcessor {
             if (newest === frames) newest = null
             surface.release()
             frames.release()
-            gl?.use()
-            GLES20.glDeleteTextures(1, intArrayOf(texture), 0)
+            safely("letting go of the camera picture") {
+                gl?.use()
+                GLES20.glDeleteTextures(1, intArrayOf(texture), 0)
+            }
         }
     }
 
     override fun onOutputSurface(output: SurfaceOutput) {
         val surface = output.getSurface(executor) {
-            outputs.remove(output)?.let { gl?.forget(it) }
+            safely("closing the live view") { outputs.remove(output)?.let { gl?.forget(it) } }
             output.close()
         }
         try {
             outputs[output] = ready().window(surface)
         } catch (e: GlProblem) {
+            // Usually the screen closed a moment ago, which is harmless: a new one brings a new surface.
+            val stillThere = surface.isValid
+            Log.w("PerfectShot", "Live view not ready (surface there: $stillThere)", e)
             output.close()
-            throw e
+            if (stillThere) throw ProcessingException()
+        }
+    }
+
+    /** The screen can vanish at any moment, so tidying up must never bring the app down. */
+    private inline fun safely(what: String, step: () -> Unit) {
+        try {
+            step()
+        } catch (e: GlProblem) {
+            Log.w("PerfectShot", "Problem while $what", e)
+        } catch (e: RuntimeException) {
+            Log.w("PerfectShot", "Problem while $what", e)
         }
     }
 
     private fun draw(frames: SurfaceTexture, texture: Int) {
         val gl = gl ?: return
         val program = program ?: return
-        try {
+        var fresh = false
+        safely("reading a frame") {
             gl.use()
             frames.updateTexImage()
             frames.getTransformMatrix(camera)
-        } catch (e: RuntimeException) {
-            Log.w("PerfectShot", "Live frame skipped", e)
-            return
+            fresh = true
         }
+        if (!fresh) return
         for ((output, surface) in outputs.toMap()) {
-            try {
+            var drawn = false
+            safely("drawing the live view") {
                 output.updateTransformMatrix(placed, camera)
                 gl.use(surface)
                 val size = output.size
@@ -111,10 +130,9 @@ internal class LiveWorker : SurfaceProcessor {
                 program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, placed, x, y, numbers, tools)
                 EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), surface, frames.timestamp)
                 gl.show(surface)
-            } catch (e: GlProblem) {
-                Log.w("PerfectShot", "Live view surface lost", e)
-                outputs.remove(output)
+                drawn = true
             }
+            if (!drawn) safely("closing the live view") { outputs.remove(output)?.let(gl::forget) }
         }
     }
 }

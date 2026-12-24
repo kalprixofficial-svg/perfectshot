@@ -181,4 +181,26 @@ class LookTest : PhoneTest() {
         picture("l-look-panel")
         assertEquals(Peaking.HIGH, SettingsStore.session!!.peaking)
     }
+
+    /** Closing the screen at any moment, however awkward, must never crash the live effect. */
+    @Test
+    fun survivesOpeningAndClosingInAHurry() {
+        SettingsStore.session = pro.copy(look = Look(ColourProfile.VIVID))
+        for (pause in listOf(150L, 300L, 500L, 700L, 900L, 1200L, 1600L, 2200L)) {
+            ActivityScenario.launch(MainActivity::class.java).use { Thread.sleep(pause) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            repeat(5) {
+                screen.recreate()
+                Thread.sleep(400L + it * 350)
+            }
+            repeat(4) {
+                tapOn(By.desc("Switch camera"))
+                Thread.sleep(300L + it * 400)
+            }
+            assertTrue(appears(By.desc(Pattern.compile("Live picture.*"))))
+            assertTrue("Never came back", appears(By.desc(Pattern.compile("ISO: \\d.*"))))
+            takePhoto()
+        }
+    }
 }

@@ -48,7 +48,11 @@ internal class Gl {
     }
 
     fun window(surface: Surface): EGLSurface {
-        val made = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+        val made = try {
+            EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+        } catch (e: IllegalArgumentException) {
+            throw GlProblem("The screen has already closed")
+        }
         if (made == null || made == EGL14.EGL_NO_SURFACE) throw GlProblem("Could not draw to the screen")
         return made
     }
