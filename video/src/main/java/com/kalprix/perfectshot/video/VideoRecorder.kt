@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -71,10 +72,12 @@ class VideoRecorder(context: Context) {
             )
             .setVideoMimeType(video.codec.type)
             .setTargetVideoEncodingBitRate(bitRate(video))
+            // Left alone, some phones record video with the narrow sound meant for phone calls.
+            .setAudioMimeType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            .setTargetAudioSampleRate(48_000)
         if (sound.source != MediaRecorder.AudioSource.CAMCORDER) useSource(making, sound.source)
         if (sound.desk != null) {
             making.setTargetAudioChannelCount(2)
-            making.setTargetAudioSampleRate(48_000)
             making.setAudioProcessors(listOf(SoundProcessor(sound.desk, sound.shape)))
         }
         val recorder = making.build()

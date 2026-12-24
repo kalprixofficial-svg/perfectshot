@@ -149,6 +149,7 @@ class SoundTest : PhoneTest() {
         Log.i("PerfectShotTest", "Saved sound: ${sound.sides.size} channels at ${sound.rate}, rumble $rumble, left $left, right $right, leak $wrong")
         assertTrue("Rumble is still there: $rumble", rumble < 0.02)
         assertEquals("Stereo", 2, sound.sides.size)
+        assertEquals("Full quality", 48_000, sound.rate)
         assertEquals("Gain +6 dB on the left", 0.2, left, 0.03)
         assertEquals("Gain +6 dB on the right", 0.2, right, 0.03)
         assertTrue("Sides are mixed: $wrong", wrong < 0.02)
