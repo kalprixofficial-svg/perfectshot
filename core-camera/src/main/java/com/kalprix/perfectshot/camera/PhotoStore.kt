@@ -20,11 +20,17 @@ import kotlinx.coroutines.withContext
 
 /** Where photos go: the phone's own gallery, in an album called PerfectShot. */
 object PhotoStore {
-    fun newPhoto(resolver: ContentResolver): ImageCapture.OutputFileOptions {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+    fun newStamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+
+    /** A RAW photo and its JPEG share a [stamp], so they sit together in the gallery. */
+    fun newPhoto(
+        resolver: ContentResolver,
+        raw: Boolean = false,
+        stamp: String = newStamp(),
+    ): ImageCapture.OutputFileOptions {
         val details = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "PerfectShot_$stamp.jpg")
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "PerfectShot_$stamp.${if (raw) "dng" else "jpg"}")
+            put(MediaStore.MediaColumns.MIME_TYPE, if (raw) "image/x-adobe-dng" else "image/jpeg")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/PerfectShot")
             }

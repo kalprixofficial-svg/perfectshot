@@ -13,6 +13,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
+import com.kalprix.perfectshot.camera.CameraController
 import com.kalprix.perfectshot.settings.CameraSettings
 import com.kalprix.perfectshot.settings.SettingsStore
 import java.io.File
@@ -36,6 +37,7 @@ abstract class PhoneTest {
         // The live view never stops moving, so don't wait for the screen to be still.
         Configurator.getInstance().waitForIdleTimeout = 300
         SettingsStore.session = CameraSettings()
+        CameraController.forgetManualValues()
     }
 
     protected fun picture(name: String) {

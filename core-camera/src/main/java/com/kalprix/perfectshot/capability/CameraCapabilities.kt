@@ -1,5 +1,6 @@
 package com.kalprix.perfectshot.capability
 
+import com.kalprix.perfectshot.camera.ColourCalibration
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -50,6 +51,7 @@ data class CameraCapabilities(
     val sharpening: Int = 0,
     val lensCorrection: Boolean = false,
     val faceDetection: Boolean = false,
+    val colour: ColourCalibration? = null,
 ) {
     /** The focal length this would be on a full-size camera, which is how lenses are compared. */
     val equivalentMm: Float?
@@ -60,6 +62,11 @@ data class CameraCapabilities(
         }
 
     val manualFocus: Boolean get() = (closestFocus ?: 0f) > 0f && "Manual" in focusModes
+    /** The full 4:3 sizes, largest first, one for each number of megapixels. */
+    val jpegSizes: List<PhotoSize>
+        get() = photos.filter { it.format == "JPEG" && !it.fullSensorMode && it.width * 3 == it.height * 4 && it.megapixels >= 2 }
+            .sortedByDescending { it.pixels }.distinctBy { it.megapixels }
+
     val biggestJpeg: PhotoSize? get() = photos.filter { it.format == "JPEG" }.maxByOrNull { it.pixels }
 }
 

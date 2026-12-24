@@ -2,6 +2,9 @@ package com.kalprix.perfectshot.camera
 
 import android.content.Context
 import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.RggbChannelVector
+import android.graphics.ImageFormat
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -47,6 +50,8 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
 import com.kalprix.perfectshot.capability.CameraCapabilities
 import com.kalprix.perfectshot.capability.CapabilityReader
+import com.kalprix.perfectshot.capability.PhotoSize
+import com.kalprix.perfectshot.scene.LightMap
 import com.kalprix.perfectshot.scene.Box
 import com.kalprix.perfectshot.scene.DarkSense
 import com.kalprix.perfectshot.scene.ExposurePolicy
@@ -62,6 +67,7 @@ import com.kalprix.perfectshot.scene.choosePhotoMode
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.CameraSettings
 import com.kalprix.perfectshot.settings.FlashChoice
+import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.WhiteBalance
 import com.kalprix.perfectshot.video.VideoRecorder
@@ -158,6 +164,36 @@ class CameraController(
         private set
     var stops by mutableStateOf(listOf(ZoomStop(1f)))
         private set
+    /** Professional Mode covers photos for now; video controls come with the video stage. */
+    val isPro: Boolean get() = settings.pro && !isVideo
+    /** What is set by hand in Professional Mode. Kept while in Simple Mode, ready to return to. */
+    var shot by mutableStateOf(sessionShot)
+        private set
+    /** ISO and shutter in use at this moment, whoever chose them. */
+    var liveExposure by mutableStateOf<Pair<Int, Long>?>(null)
+        private set
+    var liveFocus by mutableStateOf<Float?>(null)
+        private set
+    /** Stops above or below a normal exposure, or null when it can't be measured. */
+    var meter by mutableStateOf<Float?>(null)
+        private set
+    /** Degrees from level, or null when unknown or not wanted. */
+    var tilt by mutableStateOf<Float?>(null)
+        private set
+    var offersRaw by mutableStateOf(false)
+        private set
+    /** Whether the app can measure the picture, which automatic ISO or shutter needs. */
+    var canMeasure by mutableStateOf(false)
+        private set
+    /** True while a slow shutter is open. */
+    var exposing by mutableStateOf(false)
+        private set
+    private var chosenExposure: Pair<Int, Long>? = null
+    private var spot: Pair<Float, Float>? = null
+    private var filledAt = 0L
+    private var liveValues: Job? = null
+    private val levelSensor = LevelSensor(appContext) { tilt = it }
+
     /** The user's own brightness correction, or null while the app decides. */
     var manualEv by mutableStateOf<Float?>(null)
         private set
@@ -311,12 +347,22 @@ class CameraController(
     /** Runs only while the app is on screen, so nothing drains the battery in the background. */
     fun watchPhone(on: Boolean) {
         watchHeat(on)
+        watching = on
+        updateLevel()
         if (on) refreshLastPhoto()
         if (on && orientationListener.canDetectOrientation()) {
             orientationListener.enable()
         } else {
             orientationListener.disable()
         }
+    }
+
+    private var watching = false
+
+    private fun updateLevel() {
+        val wanted = watching && settings.level
+        levelSensor.watch(wanted)
+        if (!wanted) tilt = null
     }
 
     private fun watchHeat(on: Boolean) {
@@ -364,7 +410,7 @@ class CameraController(
 
     /** True while a photo or recording is under way that a camera change would ruin. */
     private val busy: Boolean
-        get() = specialPhoto?.isActive == true || redEyePhoto?.isActive == true || recorder.isRecording
+        get() = exposing || specialPhoto?.isActive == true || redEyePhoto?.isActive == true || recorder.isRecording
 
     fun flip() {
         if (!canFlip || busy) return
@@ -415,6 +461,8 @@ class CameraController(
     fun resetSettings() {
         if (busy) return
         settings = CameraSettings(front = !canFlip && isFront)
+        remember(ManualShot())
+        updateLevel()
         torch = false
         changeCamera()
     }
@@ -435,7 +483,9 @@ class CameraController(
     private fun prepareLight() {
         val capture = imageCapture ?: return
         // Night and HDR photos gather light over time; a flash would spoil them.
-        val light = if (inSpecialMode) Light.NONE else chooseLight(settings.flash, hasFlash, isFront, isDark, torch)
+        // A flash needs the camera's own exposure, so it is off once that is set by hand.
+        val noFlash = inSpecialMode || (isPro && shot.anyManualExposure)
+        val light = if (noFlash) Light.NONE else chooseLight(settings.flash, hasFlash, isFront, isDark, torch)
         if (light == Light.SCREEN) capture.screenFlash = previewView.screenFlash
         capture.flashMode = when (light) {
             Light.NONE -> ImageCapture.FLASH_MODE_OFF
@@ -452,6 +502,7 @@ class CameraController(
         manualEv = ev
         val active = camera ?: return
         if (ev == null) exposurePolicy.reset()
+        if (isPro && shot.anyManualExposure) return // The app's own metering uses it instead.
         applyExposure(active, ev ?: 0f)
         if (ev != null) {
             val wanted = active.cameraInfo.exposureState.exposureCompensationIndex
@@ -464,8 +515,184 @@ class CameraController(
     fun setWhiteBalance(choice: WhiteBalance) {
         if (!offers(choice)) return
         settings = settings.copy(whiteBalance = choice)
-        camera?.cameraControl?.setWhiteBalance(choice)
+        remember(shot.copy(kelvin = null))
+        askCamera()
         confirm("Colour setting") { it.whiteBalance?.let { got -> got == choice.cameraMode() } }
+    }
+
+    private fun remember(new: ManualShot) {
+        shot = new
+        sessionShot = new
+    }
+
+    /** Switches between Simple and Professional. Hand-set values wait for the next visit. */
+    fun setPro(on: Boolean) {
+        if (busy || on == settings.pro) return
+        settings = settings.copy(pro = on)
+        autoZoom = !on
+        if (!isVideo) bind()
+    }
+
+    /** Exposure compensation does nothing once both ISO and shutter are set by hand. */
+    val evWorks: Boolean get() = evRange.endInclusive > evRange.start && !(isPro && shot.fullyManual)
+
+    val canSetExposure: Boolean get() = lens.let { it != null && it.manualSensor && it.iso != null && it.shutterNs != null }
+
+    fun setIso(iso: Int?) = setExposure(shot.copy(iso = iso, exposureLock = false), "ISO")
+
+    fun setShutter(ns: Long?) = setExposure(shot.copy(shutterNs = ns, exposureLock = false), "Shutter speed")
+
+    private fun setExposure(new: ManualShot, name: String) {
+        if (!canSetExposure || exposing) return
+        val now = chosenExposure ?: readback?.let { back ->
+            if (back.iso != null && back.shutterNs != null) back.iso to back.shutterNs else null
+        } ?: (400 to 16_666_666L)
+        remember(new)
+        chosenExposure = if (new.anyManualExposure) (new.iso ?: now.first) to (new.shutterNs ?: now.second) else null
+        // Compensation belongs to the camera's own exposure; the app now measures instead.
+        camera?.let { applyExposure(it, if (new.anyManualExposure) 0f else manualEv ?: 0f) }
+        askCamera()
+        if (new.halfManual && !canMeasure) {
+            notice = Notice("The other value stays fixed while saving RAW + JPEG")
+        }
+        confirmExposure(name)
+    }
+
+    private fun confirmExposure(name: String) {
+        val range = lens?.iso ?: return
+        confirm(name) { back ->
+            val asked = chosenExposure?.let { previewExposure(it.first, it.second, range) } ?: return@confirm null
+            if (back.iso == null || back.shutterNs == null) return@confirm null
+            // The other value may still be moving, so only the one set by hand is checked.
+            val isoRight = shot.iso == null || abs(back.iso - asked.first) <= asked.first * 0.1
+            val shutterRight = shot.shutterNs == null || abs(back.shutterNs - asked.second) <= asked.second * 0.1
+            isoRight && shutterRight
+        }
+    }
+
+    val canLockExposure: Boolean get() = lens?.exposureLock == true && !shot.anyManualExposure
+
+    fun lockExposure(on: Boolean) {
+        if (on && !canLockExposure) return
+        remember(shot.copy(exposureLock = on))
+        askCamera()
+        if (on) confirm("Exposure lock") { it.exposureLocked }
+    }
+
+    fun setMetering(metering: Metering) {
+        remember(shot.copy(metering = metering))
+        spot = null
+        aim()
+    }
+
+    val canSetFocus: Boolean get() = lens?.manualFocus == true
+
+    fun offers(way: FocusWay): Boolean = when (way) {
+        FocusWay.CONTINUOUS, FocusWay.SINGLE -> canLockFocus
+        FocusWay.MACRO -> canLockFocus && "Macro" in lens?.focusModes.orEmpty()
+        FocusWay.MANUAL -> canSetFocus
+    }
+
+    fun setFocusWay(way: FocusWay) {
+        if (!offers(way)) return
+        // Manual focus starts from wherever the lens is now.
+        val start = if (way == FocusWay.MANUAL) readback?.focusDistance ?: shot.focus else shot.focus
+        remember(shot.copy(focusWay = way, focus = start))
+        focusLocked = false
+        focusPolicy.reset()
+        askCamera()
+        when (way) {
+            FocusWay.SINGLE, FocusWay.MACRO -> {
+                focusAt(previewView.width / 2f, previewView.height / 2f, hold = true)
+                if (way == FocusWay.MACRO) {
+                    confirm("Macro focus") { it.focusMode?.let { mode -> mode == CaptureResult.CONTROL_AF_MODE_MACRO } }
+                }
+            }
+            FocusWay.CONTINUOUS, FocusWay.MANUAL -> aim()
+        }
+    }
+
+    fun setFocus(dioptres: Float) {
+        if (!canSetFocus) return
+        val closest = lens?.closestFocus ?: return
+        remember(shot.copy(focusWay = FocusWay.MANUAL, focus = dioptres.coerceIn(0f, closest)))
+        askCamera()
+        confirm("Manual focus") { it.focusDistance?.let { got -> abs(got - shot.focus) <= closest * 0.08f } }
+    }
+
+    val canSetKelvin: Boolean get() = lens.let { it != null && it.manualColour && it.colour != null }
+
+    /** Sets the colour of the light by hand; null goes back to automatic or the chosen preset. */
+    fun setKelvin(kelvin: Int?, tint: Int = shot.tint) {
+        if (!canSetKelvin) return
+        remember(shot.copy(kelvin = kelvin, tint = tint))
+        askCamera()
+        val asked = gains() ?: return
+        confirm("Colour temperature") {
+            it.gains?.let { got -> abs(got.red - asked.red) < .2f && abs(got.blue - asked.blue) < .2f }
+        }
+    }
+
+    private fun gains(): RggbChannelVector? {
+        val kelvin = shot.kelvin ?: return null
+        val calibration = lens?.colour ?: return null
+        val (red, green, blue) = colourGains(kelvin, shot.tint, calibration)
+        return RggbChannelVector(red, green, green, blue)
+    }
+
+    /** Sends every hand-set value to the camera. [stillShutter] uses the true shutter speed. */
+    private fun askCamera(stillShutter: Boolean = false) {
+        val active = camera ?: return
+        if (inSpecialMode) return
+        val preset = settings.whiteBalance.takeIf(::offers) ?: WhiteBalance.AUTO
+        if (!isPro) {
+            active.cameraControl.ask(DirectRequest(whiteBalance = preset))
+            return
+        }
+        val isoRange = lens?.iso
+        val exposure = chosenExposure.takeIf { shot.anyManualExposure && canSetExposure && isoRange != null }?.let { (iso, ns) ->
+            if (stillShutter) iso to ns else previewExposure(iso, ns, isoRange!!)
+        }
+        // Keeps the maker's own colour tuning, taken from what the camera last used.
+        val gains = if (canSetKelvin) gains() else null
+        if (gains != null && colourTransform == null) colourTransform = readback?.colourTransform
+        active.cameraControl.ask(
+            DirectRequest(
+                whiteBalance = preset,
+                gains = gains,
+                colourTransform = colourTransform,
+                exposure = exposure,
+                exposureLock = shot.exposureLock && exposure == null,
+                focusDistance = shot.focus.takeIf { shot.focusWay == FocusWay.MANUAL && canSetFocus },
+                macroFocus = shot.focusWay == FocusWay.MACRO && offers(FocusWay.MACRO),
+            ),
+        )
+    }
+
+    private var colourTransform: ColorSpaceTransform? = null
+
+    /** Sizes to choose from; the first is the largest. */
+    val sizes: List<PhotoSize> get() = lens?.jpegSizes.orEmpty()
+    val chosenSize: PhotoSize? get() = sizes.firstOrNull { it.megapixels == settings.megapixels } ?: sizes.firstOrNull()
+
+    fun setSize(size: PhotoSize) {
+        if (busy) return
+        settings = settings.copy(megapixels = if (size == sizes.firstOrNull()) 0 else size.megapixels)
+        if (!isVideo) bind()
+    }
+
+    /** What is really being saved now: RAW needs Professional Mode and a lens that offers it. */
+    val format: PhotoFormat get() = if (isPro && offersRaw) settings.format else PhotoFormat.JPEG
+
+    fun setFormat(format: PhotoFormat) {
+        if (busy || !isPro || format == settings.format) return
+        settings = settings.copy(format = format)
+        bind()
+    }
+
+    fun setGuides(change: (CameraSettings) -> CameraSettings) {
+        settings = change(settings)
+        updateLevel()
     }
 
     val canLockFocus: Boolean get() = (lens?.focusAreas ?: 0) > 0
@@ -552,12 +779,45 @@ class CameraController(
         }
     }
 
+    /** Points metering where the chosen mode wants it, without moving focus. */
+    private fun aim() {
+        val active = camera ?: return
+        val width = previewView.width.toFloat()
+        val height = previewView.height.toFloat()
+        val area = when (shot.metering) {
+            Metering.CENTRE -> previewView.meteringPointFactory.createPoint(width / 2, height / 2, 0.5f)
+            Metering.SPOT -> {
+                val (x, y) = spot ?: (.5f to .5f)
+                previewView.meteringPointFactory.createPoint(x * width, y * height, 0.08f)
+            }
+            Metering.SUBJECT, Metering.MATRIX -> null
+        }
+        focusPolicy.reset()
+        if (!isPro || area == null) {
+            active.cameraControl.cancelFocusAndMetering()
+            return
+        }
+        val action = FocusMeteringAction.Builder(area, FocusMeteringAction.FLAG_AE).disableAutoCancel().build()
+        if (active.cameraInfo.isFocusMeteringSupported(action)) active.cameraControl.startFocusAndMetering(action)
+    }
+
     /** The user tapped the picture: make whatever is there the subject. */
     fun tap(x: Float, y: Float): Boolean {
         val width = previewView.width.toFloat()
         val height = previewView.height.toFloat()
         if (width <= 0 || height <= 0) return false
         val now = SystemClock.elapsedRealtime()
+        if (isPro) {
+            spot = x / width to y / height
+            when (shot.focusWay) {
+                FocusWay.MANUAL -> {
+                    if (shot.metering == Metering.SPOT) aim() else notice = Notice("Focus is set by hand")
+                    return shot.metering == Metering.SPOT
+                }
+                FocusWay.SINGLE, FocusWay.MACRO -> return focusAt(x, y, hold = true)
+                FocusWay.CONTINUOUS -> Unit
+            }
+        }
         if (focusLocked) return focusAt(x, y, hold = true)
         if (analysis != null) {
             tracker.tap(x / width, y / height, now)
@@ -571,10 +831,18 @@ class CameraController(
     private fun focusAt(x: Float, y: Float, hold: Boolean): Boolean {
         val active = camera ?: return false
         val point = previewView.meteringPointFactory.createPoint(x, y)
-        val action = FocusMeteringAction.Builder(
-            point,
-            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
-        ).apply {
+        val metering = if (isPro) shot.metering else Metering.SUBJECT
+        val flags = if (metering == Metering.SUBJECT) {
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+        } else {
+            FocusMeteringAction.FLAG_AF
+        }
+        val action = FocusMeteringAction.Builder(point, flags).apply {
+            val factory = previewView.meteringPointFactory
+            if (metering == Metering.CENTRE) {
+                addPoint(factory.createPoint(previewView.width / 2f, previewView.height / 2f, 0.5f), FocusMeteringAction.FLAG_AE)
+            }
+            if (metering == Metering.SPOT) addPoint(factory.createPoint(x, y, 0.08f), FocusMeteringAction.FLAG_AE)
             if (hold) disableAutoCancel() else setAutoCancelDuration(4, TimeUnit.SECONDS)
         }.build()
         if (!active.cameraInfo.isFocusMeteringSupported(action)) return false
@@ -599,14 +867,19 @@ class CameraController(
             hasHdr = hasHdr && !byHand,
         )
 
-        if (!focusLocked) when (val focus = focusPolicy.update(seen.box, now)) {
+        if (isPro) {
+            photoMode = PhotoMode.NORMAL
+            measure(seen, frame.light, now)
+        }
+        val follow = !focusLocked && (!isPro || shot.focusWay == FocusWay.CONTINUOUS)
+        if (follow) when (val focus = focusPolicy.update(seen.box, now)) {
             is FocusPolicy.Action.At ->
                 focusAt(focus.x * previewView.width, focus.y * previewView.height, hold = true)
-            FocusPolicy.Action.Release -> active.cameraControl.cancelFocusAndMetering()
+            FocusPolicy.Action.Release -> aim()
             FocusPolicy.Action.None -> Unit
         }
 
-        if (manualEv == null) {
+        if (manualEv == null && !isPro) {
             applyExposure(active, exposurePolicy.update(seen.scene, seen.box, frame.light, now))
         }
 
@@ -614,6 +887,42 @@ class CameraController(
             val moving = glide?.isActive == true || now - glideEndedAt < 400
             zoomPolicy.update(seen, zoom, ZoomLimits(minZoom, maxZoom, lenses), isDark, moving, now)
                 ?.let(::glideTo)
+        }
+    }
+
+    /** Reads the exposure meter, and moves whichever of ISO and shutter is still automatic. */
+    private fun measure(seen: Tracked, light: LightMap, now: Long) {
+        val isoRange = lens?.iso
+        var reading = meterStops(measured(light, shot.metering, seen.box, spot))
+        val chosen = chosenExposure
+        if (chosen != null && isoRange != null && !exposing) {
+            // The live view may use a stand-in exposure; allow for what the photo will really get.
+            reading += stopsBetween(previewExposure(chosen.first, chosen.second, isoRange), chosen)
+            val shutterRange = lens?.shutterNs
+            if (shot.halfManual && shutterRange != null && now - filledAt > 220) {
+                filledAt = now
+                val next = fillIn(shot, chosen, reading - (manualEv ?: 0f), isoRange, shutterRange)
+                if (next != chosen) {
+                    chosenExposure = next
+                    askCamera()
+                }
+            }
+        }
+        meter = reading
+    }
+
+    /** Keeps the numbers on screen up to date, a few times a second. */
+    private fun showLiveValues() {
+        liveValues?.cancel()
+        if (!isPro) return
+        liveValues = owner.lifecycleScope.launch {
+            while (true) {
+                val back = readback
+                liveExposure = chosenExposure
+                    ?: if (back?.iso != null && back.shutterNs != null) back.iso to back.shutterNs else null
+                liveFocus = back?.focusDistance
+                delay(250)
+            }
         }
     }
 
@@ -643,7 +952,7 @@ class CameraController(
         if (photosInProgress >= MAX_PHOTOS_IN_PROGRESS) return
         val mode = photoMode
         val flashWillFire = settings.flash == FlashChoice.ON || (settings.flash == FlashChoice.AUTO && isDark)
-        if (settings.redEye && hasFlash && flashWillFire && !torch && photosInProgress == 0) {
+        if (settings.redEye && hasFlash && flashWillFire && !(isPro && shot.anyManualExposure) && !torch && photosInProgress == 0) {
             takeRedEyePhoto(onShutter)
         } else if (mode != PhotoMode.NORMAL && photosInProgress == 0) {
             takeSpecialPhoto(mode, onShutter)
@@ -743,33 +1052,64 @@ class CameraController(
         prepareLight()
         Log.i(TAG, "Taking photo: flash mode ${capture.flashMode}")
         photosInProgress++
-        capture.takePicture(
-            PhotoStore.newPhoto(appContext.contentResolver),
-            mainExecutor,
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onCaptureStarted() = onShutter()
+        val slow = chosenExposure?.takeIf { isPro && shot.anyManualExposure && it.second > PREVIEW_LONGEST_NS }
+        if (slow != null) {
+            exposing = true
+            val seconds = slow.second / 1e9
+            // The camera starts a fresh exposure, so the wait can be about twice the shutter time.
+            if (seconds >= 1) notice = Notice("Keep still, up to ${(seconds * 2 + 1).roundToInt()} seconds")
+            askCamera(stillShutter = true)
+        }
+        val format = format
+        var filesLeft = if (format == PhotoFormat.RAW_JPEG) 2 else 1
+        fun finish() {
+            photosInProgress--
+            if (slow != null) {
+                exposing = false
+                askCamera()
+            }
+            onDone()
+        }
+        val saved = object : ImageCapture.OnImageSavedCallback {
+            override fun onCaptureStarted() = onShutter()
 
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    photosInProgress--
-                    lastPhoto = output.savedUri
-                    notice = Notice("Saved to gallery")
-                    onDone()
-                }
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                // With RAW + JPEG this runs once for each file; the JPEG is the one to show.
+                val raw = output.imageFormat == ImageFormat.RAW_SENSOR
+                if (!raw || format == PhotoFormat.RAW) lastPhoto = output.savedUri
+                if (--filesLeft > 0) return
+                notice = Notice(if (format == PhotoFormat.JPEG) "Saved to gallery" else "${format.label} saved to gallery")
+                finish()
+            }
 
-                override fun onError(exception: ImageCaptureException) {
-                    photosInProgress--
-                    Log.e(TAG, "Photo failed", exception)
-                    notice = Notice(
-                        if (exception.imageCaptureError == ImageCapture.ERROR_FILE_IO) {
-                            "Couldn't save. Is your storage full?"
-                        } else {
-                            "That photo didn't work. Try again."
-                        },
-                    )
-                    onDone()
-                }
-            },
-        )
+            override fun onError(exception: ImageCaptureException) {
+                Log.e(TAG, "Photo failed", exception)
+                notice = Notice(
+                    if (exception.imageCaptureError == ImageCapture.ERROR_FILE_IO) {
+                        "Couldn't save. Is your storage full?"
+                    } else {
+                        "That photo didn't work. Try again."
+                    },
+                )
+                if (filesLeft <= 0) return
+                filesLeft = 0
+                finish()
+            }
+        }
+        val resolver = appContext.contentResolver
+        when (format) {
+            PhotoFormat.JPEG -> capture.takePicture(PhotoStore.newPhoto(resolver), mainExecutor, saved)
+            PhotoFormat.RAW -> capture.takePicture(PhotoStore.newPhoto(resolver, raw = true), mainExecutor, saved)
+            PhotoFormat.RAW_JPEG -> {
+                val stamp = PhotoStore.newStamp()
+                capture.takePicture(
+                    PhotoStore.newPhoto(resolver, raw = true, stamp = stamp),
+                    PhotoStore.newPhoto(resolver, stamp = stamp),
+                    mainExecutor,
+                    saved,
+                )
+            }
+        }
     }
 
     private enum class Setup { FULL, NO_ANALYSIS, BASIC, VIDEO }
@@ -782,9 +1122,18 @@ class CameraController(
         val bound = if (isVideo) {
             tryBind(cameras, Setup.VIDEO)
         } else {
-            listOf(Setup.FULL, Setup.NO_ANALYSIS, Setup.BASIC).any { tryBind(cameras, it) }
+            val setups = listOf(Setup.FULL, Setup.NO_ANALYSIS, Setup.BASIC)
+            setups.any { tryBind(cameras, it) } || dropRaw { setups.any { tryBind(cameras, it) } }
         }
         if (!bound) problem = "This camera could not be opened."
+    }
+
+    /** If the phone can't start with RAW, goes back to JPEG and says so. */
+    private fun dropRaw(again: () -> Boolean): Boolean {
+        if (settings.format == PhotoFormat.JPEG) return false
+        notice = Notice("This phone can't start with ${settings.format.label}, so it's back to JPEG")
+        settings = settings.copy(format = PhotoFormat.JPEG)
+        return again()
     }
 
     private fun tryBind(cameras: ProcessCameraProvider, setup: Setup): Boolean = attempt("$setup") {
@@ -793,18 +1142,47 @@ class CameraController(
             bindVideo(cameras)
             return@attempt
         }
+        val info = cameras.getCameraInfo(selector())
+        lens = allLenses.firstOrNull { it.id == info.cameraId() }
+        offersRaw = ImageCapture.OUTPUT_FORMAT_RAW in
+            ImageCapture.getImageCaptureCapabilities(info).supportedOutputFormats
         val previewBuilder = Preview.Builder().watchResults { readback = it }
         val captureBuilder = ImageCapture.Builder()
             .setTargetRotation(captureRotation)
+        check(setup != Setup.BASIC || format == PhotoFormat.JPEG) { "The simplest setup has no RAW" }
         if (setup != Setup.BASIC) {
             // 4:3 uses the whole sensor on nearly every phone.
             val resolution = ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                 .build()
             previewBuilder.setResolutionSelector(resolution)
-            captureBuilder
-                .setResolutionSelector(resolution)
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            val size = chosenSize?.takeIf { settings.megapixels > 0 }
+            captureBuilder.setResolutionSelector(
+                if (size == null) {
+                    resolution
+                } else {
+                    ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(size.width, size.height),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                            ),
+                        )
+                        .build()
+                },
+            )
+            if (isPro) {
+                // Takes the photo at once with the values as set, instead of measuring again first.
+                captureBuilder.setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setJpegQuality(100)
+                when (format) {
+                    PhotoFormat.JPEG -> Unit
+                    PhotoFormat.RAW -> captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW)
+                    PhotoFormat.RAW_JPEG -> captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
+                }
+            } else {
+                captureBuilder.setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            }
         }
         val preview = previewBuilder.build()
         val capture = captureBuilder.build()
@@ -914,10 +1292,11 @@ class CameraController(
         stops = zoomStops(isFront, allLenses)
         prepareLight()
         if (torch && hasFlash) active.cameraControl.enableTorch(true)
-        if (settings.whiteBalance != WhiteBalance.AUTO && offers(settings.whiteBalance)) {
-            active.cameraControl.setWhiteBalance(settings.whiteBalance)
-        }
-        manualEv?.let { applyExposure(active, it) }
+        canMeasure = analysis != null
+        meter = null
+        restoreManualValues()
+        if (!(isPro && shot.anyManualExposure)) manualEv?.let { applyExposure(active, it) }
+        showLiveValues()
         problem = null
         zoomSource = active.cameraInfo.zoomState.also { it.observe(owner, zoomObserver) }
         stateSource = active.cameraInfo.cameraState.also { it.observe(owner, stateObserver) }
@@ -929,6 +1308,36 @@ class CameraController(
         )
     }
 
+    /** After a restart, asks again for everything set by hand, within what this lens can do. */
+    private fun restoreManualValues() {
+        val isoRange = lens?.iso
+        val shutterRange = lens?.shutterNs
+        if (isPro) {
+            var fitted = shot
+            if (!canSetExposure || isoRange == null || shutterRange == null) {
+                fitted = fitted.copy(iso = null, shutterNs = null)
+            } else {
+                fitted = fitted.copy(
+                    iso = fitted.iso?.coerceIn(isoRange),
+                    shutterNs = fitted.shutterNs?.coerceIn(shutterRange),
+                )
+            }
+            if (!canSetKelvin) fitted = fitted.copy(kelvin = null)
+            if (!offers(fitted.focusWay)) fitted = fitted.copy(focusWay = FocusWay.CONTINUOUS)
+            remember(fitted)
+            val last = liveExposure ?: (400 to 16_666_666L)
+            chosenExposure = if (fitted.anyManualExposure) {
+                (fitted.iso ?: last.first) to (fitted.shutterNs ?: last.second)
+            } else {
+                null
+            }
+        } else {
+            chosenExposure = null
+        }
+        askCamera()
+        if (isPro && (shot.metering == Metering.CENTRE || shot.metering == Metering.SPOT)) aim()
+    }
+
     private fun clearCamera(cameras: ProcessCameraProvider) {
         glide?.cancel()
         stopObserving()
@@ -938,6 +1347,9 @@ class CameraController(
         imageCapture = null
         videoCapture = null
         inSpecialMode = false
+        exposing = false
+        colourTransform = null
+        liveValues?.cancel()
         focusLocked = false
         focusPolicy.reset()
         exposurePolicy.reset()
@@ -966,6 +1378,14 @@ class CameraController(
         runCatching { hasCamera(selector) }.getOrDefault(false)
 
     companion object {
+        /** Hand-set values, kept while the app runs so that visiting Settings doesn't lose them. */
+        private var sessionShot = ManualShot()
+
+        @VisibleForTesting
+        fun forgetManualValues() {
+            sessionShot = ManualShot()
+        }
+
         /** Automated tests set this to see the app as if the phone were held sideways. */
         @VisibleForTesting
         var testTurn: Int? = null

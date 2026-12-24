@@ -63,6 +63,7 @@ import com.kalprix.perfectshot.camera.zoomLabel
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.CameraSettings
 import com.kalprix.perfectshot.settings.FlashChoice
+import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.SettingsStore
 import com.kalprix.perfectshot.settings.WhiteBalance
@@ -73,7 +74,7 @@ import kotlinx.coroutines.launch
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
 
-enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE }
+enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER }
 
 @Composable
 fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport: () -> Unit) {
@@ -157,6 +158,9 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                     .semantics { contentDescription = "Live picture, ${shape.label}" },
             )
 
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Guides(camera.settings, camera.tilt, camera.turn)
+            }
             SubjectOutline(camera.tracked)
             focusTap?.let { FocusRing(it.position) }
 
@@ -168,7 +172,17 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             )
         }
 
-        TopBar(camera, turn, onOpenSettings, onOpenReport, Modifier.align(Alignment.TopCenter))
+        TopBar(
+            camera,
+            turn,
+            onOpenSettings,
+            onOpenReport,
+            onPro = {
+                panel = null
+                camera.setPro(it)
+            },
+            Modifier.align(Alignment.TopCenter),
+        )
 
         Column(
             modifier = Modifier
@@ -182,7 +196,13 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             if (camera.turn == 0) panel?.let { ControlPanel(it, camera, Modifier.padding(horizontal = 14.dp)) }
             ZoomRow(camera, turn)
             if (recording == null) {
-                QuickRow(camera, panel, turn) { panel = if (panel == it) null else it }
+                val open: (Panel) -> Unit = { panel = if (panel == it) null else it }
+                if (camera.isPro) {
+                    ProRow(camera, panel, turn, open)
+                    ProToolsRow(camera, panel, turn, open)
+                } else {
+                    QuickRow(camera, panel, turn, open)
+                }
                 ModeRow(camera) {
                     panel = null
                     camera.setMode(it)
@@ -257,6 +277,7 @@ private fun TopBar(
     turn: Float,
     onOpenSettings: () -> Unit,
     onOpenReport: () -> Unit,
+    onPro: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -273,7 +294,7 @@ private fun TopBar(
             RoundButton("Settings", size = 48.dp, onClick = onOpenSettings) {
                 Icon(painterResource(R.drawable.ic_settings), null, Modifier.rotate(turn), tint = Color.White)
             }
-            SceneLabel(
+            if (camera.isPro) ExposureMeter(camera.meter) else SceneLabel(
                 text = if (camera.isVideo) {
                     CameraMode.VIDEO.label
                 } else {
@@ -293,7 +314,47 @@ private fun TopBar(
                     .semantics { contentDescription = "Recording $time" },
             )
         }
-        Spacer(Modifier.size(48.dp))
+        if (seconds == null && !camera.isVideo) {
+            Chip(
+                "Pro",
+                selected = camera.isPro,
+                onClick = { onPro(!camera.isPro) },
+                modifier = Modifier.rotate(turn),
+                description = if (camera.isPro) "Switch to Simple Mode" else "Switch to Professional Mode",
+            )
+        } else {
+            Spacer(Modifier.size(48.dp))
+        }
+    }
+}
+
+/** The controls that Professional Mode needs less often. */
+@Composable
+private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onOpen: (Panel) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val hand = camera.shot.anyManualExposure
+        val flash = if (hand) FlashChoice.OFF else camera.settings.flash
+        QuickButton(
+            "Flash",
+            if (!camera.torch && flash == FlashChoice.OFF) R.drawable.ic_flash_off else R.drawable.ic_flash_on,
+            if (camera.torch) "Torch" else flash.label,
+            active = open == Panel.FLASH || camera.torch,
+            turn = turn,
+        ) { onOpen(Panel.FLASH) }
+        QuickButton(
+            "Metering",
+            R.drawable.ic_exposure,
+            if (camera.shot.exposureLock && !hand) "Locked" else camera.shot.metering.label,
+            active = open == Panel.METER || (camera.shot.exposureLock && !hand),
+            turn = turn,
+        ) { onOpen(Panel.METER) }
+        QuickButton(
+            "Picture",
+            R.drawable.ic_shape,
+            camera.settings.shape.label + if (camera.format != PhotoFormat.JPEG) " R" else "",
+            active = open == Panel.SHAPE,
+            turn = turn,
+        ) { onOpen(Panel.SHAPE) }
     }
 }
 

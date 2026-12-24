@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
@@ -32,6 +33,10 @@ enum class WhiteBalance(val label: String) {
     FLUORESCENT("Fluorescent"),
 }
 
+enum class PhotoFormat(val label: String) { JPEG("JPEG"), RAW("RAW"), RAW_JPEG("RAW + JPEG") }
+
+enum class GridStyle(val label: String) { NONE("Off"), THIRDS("Thirds"), GOLDEN("Golden ratio"), DIAGONAL("Diagonal") }
+
 /**
  * What is remembered between uses. Exposure, focus lock, zoom and torch are left out on purpose:
  * they suit one scene, and would spoil the next photo if they came back tomorrow.
@@ -44,6 +49,14 @@ data class CameraSettings(
     val redEye: Boolean = false,
     val shape: PhotoShape = PhotoShape.FOUR_THREE,
     val whiteBalance: WhiteBalance = WhiteBalance.AUTO,
+    val pro: Boolean = false,
+    /** Photo size in megapixels, or 0 for the largest the lens offers. */
+    val megapixels: Int = 0,
+    val format: PhotoFormat = PhotoFormat.JPEG,
+    val grid: GridStyle = GridStyle.NONE,
+    val centreMark: Boolean = false,
+    val symmetry: Boolean = false,
+    val level: Boolean = false,
 )
 
 private val Context.store by preferencesDataStore("camera")
@@ -66,6 +79,13 @@ class SettingsStore(context: Context) {
                 redEye = saved[RED_EYE] ?: normal.redEye,
                 shape = saved.choice(SHAPE, normal.shape),
                 whiteBalance = saved.choice(WHITE_BALANCE, normal.whiteBalance),
+                pro = saved[PRO] ?: normal.pro,
+                megapixels = saved[MEGAPIXELS] ?: normal.megapixels,
+                format = saved.choice(FORMAT, normal.format),
+                grid = saved.choice(GRID, normal.grid),
+                centreMark = saved[CENTRE] ?: normal.centreMark,
+                symmetry = saved[SYMMETRY] ?: normal.symmetry,
+                level = saved[LEVEL] ?: normal.level,
             )
         }
         found.also { session = it }
@@ -85,6 +105,13 @@ class SettingsStore(context: Context) {
                 it[RED_EYE] = settings.redEye
                 it[SHAPE] = settings.shape.name
                 it[WHITE_BALANCE] = settings.whiteBalance.name
+                it[PRO] = settings.pro
+                it[MEGAPIXELS] = settings.megapixels
+                it[FORMAT] = settings.format.name
+                it[GRID] = settings.grid.name
+                it[CENTRE] = settings.centreMark
+                it[SYMMETRY] = settings.symmetry
+                it[LEVEL] = settings.level
             }
         } catch (e: IOException) {
             Log.w("PerfectShot", "Settings could not be saved", e)
@@ -106,5 +133,12 @@ class SettingsStore(context: Context) {
         private val RED_EYE = booleanPreferencesKey("red_eye")
         private val SHAPE = stringPreferencesKey("shape")
         private val WHITE_BALANCE = stringPreferencesKey("white_balance")
+        private val PRO = booleanPreferencesKey("pro")
+        private val MEGAPIXELS = intPreferencesKey("megapixels")
+        private val FORMAT = stringPreferencesKey("format")
+        private val GRID = stringPreferencesKey("grid")
+        private val CENTRE = booleanPreferencesKey("centre_mark")
+        private val SYMMETRY = booleanPreferencesKey("symmetry")
+        private val LEVEL = booleanPreferencesKey("level")
     }
 }

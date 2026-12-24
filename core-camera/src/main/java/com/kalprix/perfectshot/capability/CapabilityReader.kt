@@ -7,6 +7,7 @@ import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics as C
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata as M
+import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.DynamicRangeProfiles
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -21,6 +22,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
+import com.kalprix.perfectshot.camera.ColourCalibration
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -161,7 +163,33 @@ class CapabilityReader(context: Context) {
                 c.get(C.DISTORTION_CORRECTION_AVAILABLE_MODES)?.any { it != M.DISTORTION_CORRECTION_MODE_OFF } == true,
             faceDetection = c.get(C.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)
                 ?.any { it != M.STATISTICS_FACE_DETECT_MODE_OFF } == true,
+            colour = ask(null) { colour(c) },
         )
+    }
+
+    /** The maker's colour calibration, which cameras with RAW support must provide. */
+    private fun colour(c: C): ColourCalibration? {
+        fun matrix(key: C.Key<ColorSpaceTransform>): List<Float>? = c.get(key)?.let { m ->
+            (0..8).map { m.getElement(it % 3, it / 3).toFloat() }
+        }
+        fun kelvin(light: Int?): Float? = when (light) {
+            M.SENSOR_REFERENCE_ILLUMINANT1_STANDARD_A, M.SENSOR_REFERENCE_ILLUMINANT1_TUNGSTEN -> 2856f
+            M.SENSOR_REFERENCE_ILLUMINANT1_ISO_STUDIO_TUNGSTEN -> 3200f
+            M.SENSOR_REFERENCE_ILLUMINANT1_D50 -> 5003f
+            M.SENSOR_REFERENCE_ILLUMINANT1_D55, M.SENSOR_REFERENCE_ILLUMINANT1_DAYLIGHT -> 5503f
+            M.SENSOR_REFERENCE_ILLUMINANT1_D65 -> 6504f
+            M.SENSOR_REFERENCE_ILLUMINANT1_D75 -> 7504f
+            else -> null
+        }
+        val first = matrix(C.SENSOR_COLOR_TRANSFORM1) ?: return null
+        val firstKelvin = kelvin(c.get(C.SENSOR_REFERENCE_ILLUMINANT1)) ?: 5503f
+        val second = matrix(C.SENSOR_COLOR_TRANSFORM2)
+        val secondKelvin = kelvin(c.get(C.SENSOR_REFERENCE_ILLUMINANT2)?.toInt())
+        return if (second != null && secondKelvin != null) {
+            ColourCalibration(first, firstKelvin, second, secondKelvin)
+        } else {
+            ColourCalibration(first, firstKelvin, first, firstKelvin)
+        }
     }
 
     private fun names(modes: IntArray?, vararg known: Pair<Int, String>): List<String> =

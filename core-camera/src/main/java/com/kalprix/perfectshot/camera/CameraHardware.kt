@@ -7,6 +7,8 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.RggbChannelVector
 import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
@@ -55,6 +57,13 @@ class Readback(
     val evIndex: Int?,
     val whiteBalance: Int?,
     val focusState: Int?,
+    val iso: Int?,
+    val shutterNs: Long?,
+    val exposureLocked: Boolean?,
+    val focusMode: Int?,
+    val focusDistance: Float?,
+    val gains: RggbChannelVector?,
+    val colourTransform: ColorSpaceTransform?,
 )
 
 @OptIn(ExperimentalCamera2Interop::class)
@@ -80,6 +89,13 @@ fun Preview.Builder.watchResults(onResult: (Readback) -> Unit): Preview.Builder 
                         evIndex = result.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION),
                         whiteBalance = result.get(CaptureResult.CONTROL_AWB_MODE),
                         focusState = result.get(CaptureResult.CONTROL_AF_STATE),
+                        iso = iso,
+                        shutterNs = nanos,
+                        exposureLocked = result.get(CaptureResult.CONTROL_AE_LOCK),
+                        focusMode = result.get(CaptureResult.CONTROL_AF_MODE),
+                        focusDistance = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                        gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS),
+                        colourTransform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM),
                     ),
                 )
             }
@@ -103,12 +119,44 @@ fun WhiteBalance.cameraMode(): Int = when (this) {
     WhiteBalance.FLUORESCENT -> CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT
 }
 
+/** Everything the app asks of the camera directly. Null leaves that part to the camera. */
+class DirectRequest(
+    val whiteBalance: WhiteBalance = WhiteBalance.AUTO,
+    val gains: RggbChannelVector? = null,
+    val colourTransform: ColorSpaceTransform? = null,
+    val exposure: Pair<Int, Long>? = null,
+    val exposureLock: Boolean = false,
+    val focusDistance: Float? = null,
+    val macroFocus: Boolean = false,
+)
+
+/** Replaces whatever was asked before, so leaving something out hands it back to the camera. */
 @OptIn(ExperimentalCamera2Interop::class)
-fun CameraControl.setWhiteBalance(choice: WhiteBalance) {
+fun CameraControl.ask(want: DirectRequest) {
     val options = CaptureRequestOptions.Builder()
-    if (choice != WhiteBalance.AUTO) {
-        options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, choice.cameraMode())
+    fun <T : Any> set(key: CaptureRequest.Key<T>, value: T) {
+        options.setCaptureRequestOption(key, value)
     }
-    // Replaces whatever was set before, so Auto simply leaves the camera to itself.
+    if (want.gains != null) {
+        set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
+        set(CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
+        set(CaptureRequest.COLOR_CORRECTION_GAINS, want.gains)
+        want.colourTransform?.let { set(CaptureRequest.COLOR_CORRECTION_TRANSFORM, it) }
+    } else if (want.whiteBalance != WhiteBalance.AUTO) {
+        set(CaptureRequest.CONTROL_AWB_MODE, want.whiteBalance.cameraMode())
+    }
+    want.exposure?.let { (iso, ns) ->
+        set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+        set(CaptureRequest.SENSOR_SENSITIVITY, iso)
+        set(CaptureRequest.SENSOR_EXPOSURE_TIME, ns)
+        set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(ns, 33_333_333L))
+    }
+    if (want.exposureLock) set(CaptureRequest.CONTROL_AE_LOCK, true)
+    if (want.focusDistance != null) {
+        set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+        set(CaptureRequest.LENS_FOCUS_DISTANCE, want.focusDistance)
+    } else if (want.macroFocus) {
+        set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_MACRO)
+    }
     Camera2CameraControl.from(this).setCaptureRequestOptions(options.build())
 }

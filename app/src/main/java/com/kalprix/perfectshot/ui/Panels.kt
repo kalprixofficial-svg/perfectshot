@@ -17,9 +17,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import com.kalprix.perfectshot.camera.CameraController
 import com.kalprix.perfectshot.settings.FlashChoice
+import com.kalprix.perfectshot.settings.GridStyle
+import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.WhiteBalance
 import java.util.Locale
@@ -68,6 +73,11 @@ fun ControlPanel(panel: Panel, camera: CameraController, modifier: Modifier = Mo
             Panel.FOCUS -> FocusPanel(camera)
             Panel.COLOUR -> ColourPanel(camera)
             Panel.SHAPE -> ShapePanel(camera)
+            Panel.ISO -> IsoPanel(camera)
+            Panel.SHUTTER -> ShutterPanel(camera)
+            Panel.PRO_FOCUS -> ProFocusPanel(camera)
+            Panel.PRO_WB -> ProColourPanel(camera)
+            Panel.METER -> MeterPanel(camera)
         }
     }
 }
@@ -81,13 +91,15 @@ private fun PanelCard(modifier: Modifier = Modifier, content: @Composable () -> 
             .background(Color(0xF217171A), RoundedCornerShape(22.dp))
             // Swallows touches, so nothing behind the panel is pressed by accident.
             .pointerInput(Unit) { detectTapGestures { } }
+            .heightIn(max = 400.dp)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) { content() }
 }
 
 @Composable
-private fun Choices(content: @Composable () -> Unit) {
+fun Choices(content: @Composable () -> Unit) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -95,12 +107,12 @@ private fun Choices(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Reason(text: String) {
+fun Reason(text: String) {
     Text(text, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-private fun Title(text: String, enabled: Boolean = true) {
+fun Title(text: String, enabled: Boolean = true) {
     Text(text, color = Color.White.copy(alpha = if (enabled) 1f else 0.4f), style = MaterialTheme.typography.titleSmall)
 }
 
@@ -109,12 +121,13 @@ private fun FlashPanel(camera: CameraController) {
     val hasLight = camera.hasFlash
     val screenLight = !hasLight && camera.isFront
     val photo = !camera.isVideo
+    val byHand = camera.isPro && camera.shot.anyManualExposure
     Choices {
         FlashChoice.entries.forEach { choice ->
             Chip(
                 choice.label,
-                selected = !camera.torch && if (photo) camera.settings.flash == choice else choice == FlashChoice.OFF,
-                enabled = if (photo) hasLight || screenLight else choice == FlashChoice.OFF,
+                selected = !camera.torch && if (photo) camera.settings.flash == choice && (!byHand || choice == FlashChoice.OFF) else choice == FlashChoice.OFF,
+                enabled = if (photo && !byHand) hasLight || screenLight else choice == FlashChoice.OFF,
                 onClick = { if (photo) camera.setFlash(choice) else camera.switchTorch(false) },
                 description = "Flash ${choice.label}",
             )
@@ -122,16 +135,17 @@ private fun FlashPanel(camera: CameraController) {
         Chip("Torch", selected = camera.torch, enabled = hasLight, onClick = { camera.switchTorch(true) })
     }
     when {
+        byHand -> Reason("The flash needs automatic ISO and shutter. The torch works with any setting.")
         screenLight && photo -> Reason("This side has no flash, so the screen lights up instead. There is no torch.")
         !hasLight -> Reason("This lens has no light.")
         !photo -> Reason("Video uses the torch, because a flash is too short.")
     }
 
-    val redEye = hasLight && photo
+    val redEye = hasLight && photo && !byHand
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Title("Red-eye reduction", redEye)
-            Reason(if (redEye) "Shines the light for a second before the photo" else "Needs a flash")
+            Reason(if (redEye) "Shines the light for a second before the photo" else if (byHand) "Needs the flash" else "Needs a flash")
         }
         Switch(
             checked = camera.settings.redEye && redEye,
@@ -166,11 +180,11 @@ private fun FlashPanel(camera: CameraController) {
 @Composable
 private fun ExposurePanel(camera: CameraController) {
     val range = camera.evRange
-    val able = range.endInclusive > range.start
+    val able = camera.evWorks
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Title("Brightness " + (camera.manualEv?.let(::evText) ?: "Auto"), able)
-            Reason(if (able) "Darker or brighter than the camera would choose" else "This lens has no exposure compensation")
+            Reason(if (able) "Darker or brighter than the camera would choose" else if (range.endInclusive > range.start) "Has no effect while both ISO and shutter are set by hand" else "This lens has no exposure compensation")
         }
         Chip("Auto", selected = camera.manualEv == null, enabled = able, onClick = { camera.changeEv(null) }, description = "Automatic exposure")
     }
@@ -204,13 +218,13 @@ private fun FocusPanel(camera: CameraController) {
 }
 
 @Composable
-private fun ColourPanel(camera: CameraController) {
+fun ColourPanel(camera: CameraController, byKelvin: Boolean = false) {
     val chosen = camera.settings.whiteBalance.takeIf(camera::offers) ?: WhiteBalance.AUTO
     Choices {
         WhiteBalance.entries.forEach { choice ->
             Chip(
                 choice.label,
-                selected = choice == chosen,
+                selected = choice == chosen && !byKelvin,
                 enabled = choice == WhiteBalance.AUTO || camera.offers(choice),
                 onClick = { camera.setWhiteBalance(choice) },
                 description = "Colour ${choice.label}",
@@ -248,6 +262,60 @@ private fun ShapePanel(camera: CameraController) {
             else -> "Trims the photo to match what is on screen"
         },
     )
+    if (!photo) return
+
+    val sizes = camera.sizes
+    if (sizes.isNotEmpty()) {
+        Title("Size")
+        Choices {
+            sizes.take(5).forEach { size ->
+                Chip(
+                    "${size.megapixels} MP",
+                    selected = size == camera.chosenSize,
+                    onClick = { camera.setSize(size) },
+                    description = "Size ${size.megapixels} megapixels",
+                )
+            }
+        }
+        camera.chosenSize?.let { Reason("${it.width} x ${it.height} in 4:3. Other shapes trim this.") }
+    }
+
+    if (camera.isPro) {
+        Title("File", camera.offersRaw)
+        Choices {
+            PhotoFormat.entries.forEach { format ->
+                Chip(
+                    format.label,
+                    selected = camera.format == format,
+                    enabled = format == PhotoFormat.JPEG || camera.offersRaw,
+                    onClick = { camera.setFormat(format) },
+                    description = "File ${format.label}",
+                )
+            }
+        }
+        Reason(
+            when {
+                !camera.offersRaw -> "This lens does not give apps RAW data"
+                camera.format == PhotoFormat.JPEG -> "RAW keeps everything for editing later, in a much larger file"
+                else -> "RAW is saved as DNG and always keeps the full 4:3 picture"
+            },
+        )
+    }
+
+    val settings = camera.settings
+    Title("Grid")
+    Choices {
+        GridStyle.entries.forEach { grid ->
+            Chip(grid.label, selected = settings.grid == grid, onClick = { camera.setGuides { it.copy(grid = grid) } }, description = "Grid ${grid.label}")
+        }
+    }
+    Title("Guides")
+    Choices {
+        Chip("Centre", selected = settings.centreMark, onClick = { camera.setGuides { it.copy(centreMark = !it.centreMark) } }, description = "Centre mark")
+        Chip("Symmetry", selected = settings.symmetry, onClick = { camera.setGuides { it.copy(symmetry = !it.symmetry) } }, description = "Symmetry guide")
+        Chip("Level", selected = settings.level, onClick = { camera.setGuides { it.copy(level = !it.level) } }, description = "Horizon level")
+    }
+    Reason("Guides are only on screen, never in your photos")
 }
 
 @Composable
