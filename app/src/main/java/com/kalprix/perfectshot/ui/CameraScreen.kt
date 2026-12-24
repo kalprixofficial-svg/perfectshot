@@ -115,7 +115,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
     }
     LaunchedEffect(camera.notice) {
         if (camera.notice != null) {
-            delay(2200)
+            delay(if (camera.notice?.important == true) 9000 else 2200)
             camera.notice = null
         }
     }
@@ -165,6 +165,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Guides(camera.settings, { camera.tilt }, camera.turn)
             }
+            camera.toolMask?.let { ToolLayer(it) }
             SubjectOutline(camera.tracked)
             if (camera.isPro && camera.settings.histogram) {
                 Histogram({ camera.histogram }, turn, Modifier.align(Alignment.TopStart).padding(10.dp))
@@ -210,7 +211,10 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 } else {
                     QuickRow(camera, panel, turn, open)
                 }
-                if (recording == null) {
+                // Keeps its place while recording, so that no button jumps.
+                if (recording != null) {
+                    Spacer(Modifier.height(48.dp))
+                } else {
                     ModeRow(camera) {
                         panel = null
                         camera.setMode(it)

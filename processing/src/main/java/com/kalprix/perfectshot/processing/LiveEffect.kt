@@ -32,7 +32,7 @@ class LiveEffect private constructor(targets: Int, worker: LiveWorker, onProblem
             worker.tools = tools
         }
 
-        /** With [video], recordings get the look as well, but never the on-screen tools. */
+        /** With [video], recordings get everything that is shown, so [show] must then be given no tools. */
         fun create(video: Boolean, onProblem: (Throwable) -> Unit) =
             LiveEffect(if (video) PREVIEW or VIDEO_CAPTURE else PREVIEW, worker, onProblem)
     }
@@ -44,7 +44,6 @@ internal class LiveWorker : SurfaceProcessor {
 
     @Volatile var numbers = Look().numbers()
     @Volatile var tools = LiveTools()
-    private val noTools = LiveTools()
 
     private var gl: Gl? = null
     private var program: LookProgram? = null
@@ -130,7 +129,7 @@ internal class LiveWorker : SurfaceProcessor {
                 val size = output.size
                 GLES20.glViewport(0, 0, size.width, size.height)
                 val (x, y) = sharpenStep(size.width, size.height)
-                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, placed, x, y, numbers, if (output.targets and CameraEffect.VIDEO_CAPTURE == 0) tools else noTools)
+                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, placed, x, y, numbers, tools)
                 EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), surface, frames.timestamp)
                 gl.show(surface)
                 drawn = true

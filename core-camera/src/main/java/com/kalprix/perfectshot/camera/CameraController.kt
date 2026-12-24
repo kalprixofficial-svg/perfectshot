@@ -99,7 +99,7 @@ private const val MAX_PHOTOS_IN_PROGRESS = 3
 private const val SPECIAL_PHOTO_TIMEOUT_MS = 15_000L
 
 /** A one-line message for the screen. Each one is a new object, so repeats still show. */
-class Notice(val text: String)
+class Notice(val text: String, val important: Boolean = false)
 
 /**
  * Owns the camera. The screen reads the state below and calls the functions; everything here
@@ -166,7 +166,7 @@ class CameraController(
     private var inSpecialMode = false
     private var redEyePhoto: Job? = null
     private var storageWatch: Job? = null
-    private var stoppedForSafety = false
+    private var stopReason: String? = null
     private var checks = mutableMapOf<String, Job>()
 
     /** The choices that are remembered. Change them only through the functions below. */
@@ -214,6 +214,9 @@ class CameraController(
     var exposing by mutableStateOf(false)
         private set
     /** Brightness spread of the live picture, or null while it is off or can't be measured. */
+    /** Zebra, clipping and peaking to lay over the screen in video. */
+    var toolMask by mutableStateOf<ToolMask?>(null)
+        private set
     var histogram by mutableStateOf<FloatArray?>(null)
         private set
     /** Whether looks and on-screen tools can run on this phone's graphics chip. */
@@ -414,9 +417,12 @@ class CameraController(
             if (plan == heat) return@OnThermalStatusChangedListener
             Log.i(TAG, "Heat level $status")
             heat = plan
-            plan.message?.let { notice = Notice(it) }
+            plan.message?.let { notice = Notice(it, important = true) }
             if (plan.analysisGapMs == null) forgetScene()
-            if (plan.stopRecording && recorder.isRecording) recorder.stop()
+            if (plan.stopRecording && recorder.isRecording) {
+                stopReason = "Your phone is too hot"
+                recorder.stop()
+            }
         }
         power.addThermalStatusListener(mainExecutor, listener)
         heatListener = listener
@@ -782,20 +788,22 @@ class CameraController(
         showLook()
     }
 
+    private val liveTools: LiveTools
+        get() = LiveTools(
+            zebraFrom = settings.zebra.takeIf { it > 0 }?.let { it / 100f },
+            clipping = settings.clipping,
+            peakingAbove = when (settings.peaking) {
+                Peaking.OFF -> null
+                Peaking.LOW -> 0.30f
+                Peaking.HIGH -> 0.14f
+            },
+        )
+
     private fun showLook() {
         if (!isPro) return
-        LiveEffect.show(
-            look,
-            LiveTools(
-                zebraFrom = settings.zebra.takeIf { it > 0 }?.let { it / 100f },
-                clipping = settings.clipping,
-                peakingAbove = when (settings.peaking) {
-                    Peaking.OFF -> null
-                    Peaking.LOW -> 0.30f
-                    Peaking.HIGH -> 0.14f
-                },
-            ),
-        )
+        // In video the file gets whatever is drawn here, so the tools go on a separate layer instead.
+        LiveEffect.show(look, if (isVideo) LiveTools() else liveTools)
+        if (!isVideo || !liveTools.any) toolMask = null
         if (!settings.histogram) histogram = null
     }
 
@@ -982,6 +990,7 @@ class CameraController(
         val seen = tracker.update(frame.detections, now)
         tracked = seen
         histogram = frame.histogram
+        toolMask = frame.tools.takeIf { isVideo && isPro }
         isDark = darkSense.update(readback?.sceneBrightness, frame.light)
         // The maker's night and HDR modes ignore manual settings, so any of those rules them out.
         val byHand = manualEv != null || focusLocked || torch || settings.whiteBalance != WhiteBalance.AUTO
@@ -1118,13 +1127,14 @@ class CameraController(
             return
         }
         if (batteryIsEmpty()) {
-            notice = Notice("The battery is too low to record. Plug in your phone first.")
+            notice = Notice("The battery is too low to record. Plug in your phone first.", important = true)
             return
         }
         if (heat.stopRecording) {
             notice = Notice("Your phone is too hot to record. Let it cool first.")
             return
         }
+        stopReason = null
         recordedSeconds = 0
         recorder.start(
             video,
@@ -1133,29 +1143,31 @@ class CameraController(
             onFinished = { saved ->
                 recordedSeconds = null
                 paused = false
-                if (!stoppedForSafety) storageWatch?.cancel()
+                storageWatch?.cancel()
                 measureSpace()
                 if (saved != null) lastPhoto = saved
-                notice = Notice(if (saved != null) "Video saved to gallery" else "That video could not be saved")
+                val why = stopReason
+                stopReason = null
+                notice = when {
+                    saved == null -> Notice("That video could not be saved", important = true)
+                    why != null -> Notice("$why, so recording stopped. Your video is saved.", important = true)
+                    else -> Notice("Video saved to gallery")
+                }
             },
         )
         storageWatch = owner.lifecycleScope.launch {
-            stoppedForSafety = false
             var reason: String? = null
             while (reason == null) {
                 measureSpace()
                 delay(2000)
                 reason = when {
-                    PhotoStore.freeBytes() <= VIDEO_STOP_BYTES -> "Storage is almost full, so recording stopped"
-                    batteryIsEmpty() -> "The battery is almost empty, so recording stopped"
+                    PhotoStore.freeBytes() <= VIDEO_STOP_BYTES -> "Storage is almost full"
+                    batteryIsEmpty() -> "The battery is almost empty"
                     else -> null
                 }
             }
-            stoppedForSafety = true
+            stopReason = reason
             recorder.stop()
-            // Shown a little later, so that "saved" doesn't hide why it stopped.
-            delay(2500)
-            notice = Notice(reason)
         }
     }
 
@@ -1405,6 +1417,7 @@ class CameraController(
             mirrored = isFront,
             gapMs = { heat.analysisGapMs },
             wantHistogram = { settings.histogram && settings.pro },
+            wantTools = { liveTools.takeIf { isVideo && isPro && it.any } },
             uprightTurn = { active.cameraInfo.getSensorRotationDegrees(captureRotation) },
             onFrame = { frame ->
                 mainExecutor.execute { if (analysis === looking) onFrame(frame) }
@@ -1550,6 +1563,7 @@ class CameraController(
         if (torch && hasFlash) active.cameraControl.enableTorch(true)
         canMeasure = analysis != null
         if (analysis == null) histogram = null
+        if (analysis == null || !isVideo) toolMask = null
         meter = null
         restoreManualValues()
         if (!(isPro && shot.anyManualExposure)) manualEv?.let { applyExposure(active, it) }

@@ -73,15 +73,29 @@ class VideoTest : PhoneTest() {
         return use(info).also { info.release() }
     }
 
+    /** Bright spots that turn dark and bright again within a stripe's width, compared with their size. */
+    private fun striped(image: android.graphics.Bitmap, top: Int, bottom: Int): Int {
+        val reach = image.width / 12
+        var found = 0
+        for (x in 40 until image.width - reach - 40 step 15) for (y in top until bottom step 15) {
+            val near = (0..reach step 3).map { Color.green(image.getPixel(x + it, y)) }
+            if (near.first() > 150 && near.min() < 60 && near.last() > 150) found++
+        }
+        return found
+    }
+
     private fun length() = newestVideo { it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toInt() }
 
     @Test
     fun recordsTheChosenSizeAndCodec() {
-        for (codec in listOf(VideoCodec.H264, VideoCodec.HEVC)) {
+        for (codec in VideoCodec.entries) {
             app("codec-${codec.name}", CameraSettings(pro = true, video = small.copy(codec = codec))) {
                 tapOn(starting("Video: "))
                 picture("v-panel-${codec.name}")
-                val offered = phone.findObject(By.desc("Codec ${codec.label}"))?.isEnabled
+                phone.swipe(phone.displayWidth / 2, phone.displayHeight / 2, phone.displayWidth / 2, phone.displayHeight / 5, 40)
+                assertTrue("No codec choice", appears(By.desc("Codec ${codec.label}"), 20))
+                val offered = phone.findObject(By.desc("Codec ${codec.label}")).isEnabled
+                picture("v-codec-${codec.name}")
                 tapOn(starting("Video: "))
                 record(3)
                 val format = track()
@@ -89,7 +103,8 @@ class VideoTest : PhoneTest() {
                 val shape = listOf(format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT)).sorted()
                 Log.i("PerfectShotTest", "Video ${codec.label}: offered $offered, saved $mime $shape, ${length()} ms")
                 assertEquals(listOf(720, 1280), shape)
-                if (offered != false) assertEquals(codec.type, mime)
+                // A greyed-out codec must fall back to H.264, and an offered one must really be used.
+                assertEquals(if (offered) codec.type else VideoCodec.H264.type, mime)
             }
         }
     }
@@ -124,6 +139,10 @@ class VideoTest : PhoneTest() {
         CameraSettings(pro = true, video = small, look = Look(ColourProfile.MONO), zebra = 60, clipping = true),
     ) {
         picture("v-mono-live")
+        val live = instrumentation.uiAutomation.takeScreenshot().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        val shown = striped(live, live.height / 8, live.height / 2)
+        Log.i("PerfectShotTest", "Video zebra on screen: $shown striped spots")
+        assertTrue("Zebra is missing from the screen: $shown", shown > 100)
         record(3) {
             // Hand-set exposure must be reachable while recording.
             tapOn(starting("ISO: "))
@@ -133,17 +152,14 @@ class VideoTest : PhoneTest() {
         }
         val frame = newestVideo { it.getFrameAtTime(1_500_000)!! }
         var colour = 0
-        var striped = 0
         for (x in 40 until frame.width - 40 step 23) for (y in 40 until frame.height - 40 step 23) {
             val c = frame.getPixel(x, y)
             colour = maxOf(colour, maxOf(Color.red(c), Color.green(c), Color.blue(c)) - minOf(Color.red(c), Color.green(c), Color.blue(c)))
-            // A stripe would turn a bright patch dark within a few steps.
-            val near = (0 until 20 step 4).map { Color.green(frame.getPixel(x + it, y)) }
-            if (near.max() > 200 && near.min() < 60) striped++
         }
+        val striped = striped(frame, 40, frame.height - 40)
         Log.i("PerfectShotTest", "Video look: strongest colour $colour, striped spots $striped")
         assertTrue("Colour in a mono video: $colour", colour <= 12)
-        assertTrue("Zebra stripes were recorded: $striped", striped < 12)
+        assertTrue("Zebra stripes were recorded: $striped", striped < 40)
     }
 
     @Test

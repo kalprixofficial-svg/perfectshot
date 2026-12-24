@@ -9,6 +9,7 @@ import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.google.mlkit.vision.common.InputImage
+import com.kalprix.perfectshot.processing.LiveTools
 import com.kalprix.perfectshot.scene.Box
 import com.kalprix.perfectshot.scene.Detections
 import com.kalprix.perfectshot.scene.FrameMapper
@@ -17,12 +18,15 @@ import com.kalprix.perfectshot.scene.SubjectDetector
 
 private const val COLUMNS = 36
 private const val ROWS = 64
+private const val MASK_COLUMNS = 90
+private const val MASK_ROWS = 160
 
 class SceneFrame(
     val detections: Detections,
     val light: LightMap,
     /** Share of the picture at each of 64 brightness levels, from black to white. */
     val histogram: FloatArray?,
+    val tools: ToolMask?,
 )
 
 /**
@@ -36,6 +40,8 @@ class SceneAnalyzer(
     /** Shortest time between looks, or null to stop looking, for when the phone is too hot. */
     private val gapMs: () -> Long?,
     private val wantHistogram: () -> Boolean,
+    /** Marks to work out for the screen, or null for none. */
+    private val wantTools: () -> LiveTools?,
     private val onFrame: (SceneFrame) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private val detector get() = SubjectDetector.shared
@@ -67,6 +73,7 @@ class SceneAnalyzer(
             )
             val light = measureLight(frame, mapper)
             val histogram = if (wantHistogram()) histogram(frame) else null
+            val tools = wantTools()?.let { mark(frame, mapper, it) }
             val found = try {
                 val picture = testPicture?.let { InputImage.fromBitmap(it, 0) }
                     ?: InputImage.fromMediaImage(media, turn)
@@ -80,7 +87,7 @@ class SceneAnalyzer(
                 if (failures++ == 0) Log.w("PerfectShot", "Detection failed", e)
                 Detections()
             }
-            onFrame(SceneFrame(found, light, histogram))
+            onFrame(SceneFrame(found, light, histogram, tools))
         }
     }
 
@@ -95,6 +102,23 @@ class SceneAnalyzer(
             total++
         }
         return FloatArray(64) { if (total == 0) 0f else counts[it] / total.toFloat() }
+    }
+
+    private fun mark(frame: ImageProxy, mapper: FrameMapper, tools: LiveTools): ToolMask {
+        val plane = frame.planes[0]
+        val bytes = plane.buffer
+        val right = frame.width - 1
+        val bottom = frame.height - 1
+        return ToolMask.of(
+            MASK_COLUMNS, MASK_ROWS, tools,
+            place = { column, row ->
+                val (x, y) = mapper.screenToRaw((column + .5f) / MASK_COLUMNS, (row + .5f) / MASK_ROWS)
+                (x * frame.width).toInt() to (y * frame.height).toInt()
+            },
+            light = { x, y ->
+                bytes.get(y.coerceIn(0, bottom) * plane.rowStride + x.coerceIn(0, right) * plane.pixelStride).toInt() and 0xFF
+            },
+        )
     }
 
     private fun measureLight(frame: ImageProxy, mapper: FrameMapper): LightMap {

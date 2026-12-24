@@ -1,17 +1,23 @@
 package com.kalprix.perfectshot.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.kalprix.perfectshot.camera.ToolMask
 import com.kalprix.perfectshot.settings.CameraSettings
 import com.kalprix.perfectshot.settings.GridStyle
 import java.util.Locale
@@ -52,6 +58,21 @@ fun Guides(settings: CameraSettings, tilt: () -> Float?, turn: Int) {
         }
     }
     if (settings.level) HorizonLevel(tilt, turn)
+}
+
+/** Zebra, clipping and focus peaking in video, as a layer that recordings never contain. */
+@Composable
+fun ToolLayer(mask: ToolMask) {
+    val picture = remember(mask) {
+        Bitmap.createBitmap(mask.colours, mask.columns, mask.rows, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        drawImage(
+            picture,
+            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            filterQuality = FilterQuality.None,
+        )
+    }
 }
 
 /** On its own, so that only this small part redraws as the phone moves. */
