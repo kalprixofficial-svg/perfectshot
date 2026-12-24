@@ -34,8 +34,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Where sound comes from. Without a [desk] it is recorded as it is. */
-class SoundPlan(val source: Int, val shape: SoundShape, val desk: SoundDesk?)
+/** Where sound comes from. Without a [desk] it is recorded as it is, which is the most reliable way. */
+class SoundPlan(val source: Int, val shape: SoundShape, val stereo: Boolean, val desk: SoundDesk?)
 
 /** Records video to the gallery. */
 class VideoRecorder(context: Context) {
@@ -76,8 +76,8 @@ class VideoRecorder(context: Context) {
             .setAudioMimeType(MediaFormat.MIMETYPE_AUDIO_AAC)
             .setTargetAudioSampleRate(48_000)
         if (sound.source != MediaRecorder.AudioSource.CAMCORDER) useSource(making, sound.source)
+        if (sound.stereo) making.setTargetAudioChannelCount(2)
         if (sound.desk != null) {
-            making.setTargetAudioChannelCount(2)
             making.setAudioProcessors(listOf(SoundProcessor(sound.desk, sound.shape)))
         }
         val recorder = making.build()
@@ -110,7 +110,7 @@ class VideoRecorder(context: Context) {
      * A recording cut short, such as by leaving the app, is still saved up to that point.
      */
     @SuppressLint("MissingPermission") // Sound is only switched on when it has been allowed.
-    fun start(video: VideoCapture<Recorder>, onSeconds: (Int) -> Unit, onPaused: (Boolean) -> Unit, onFinished: (Uri?) -> Unit) {
+    fun start(video: VideoCapture<Recorder>, onSeconds: (Int) -> Unit, onLevel: (Double) -> Unit, onPaused: (Boolean) -> Unit, onFinished: (Uri?) -> Unit) {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val details = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "PerfectShot_$stamp.mp4")
@@ -127,8 +127,10 @@ class VideoRecorder(context: Context) {
             .apply { if (hasSoundPermission()) withAudioEnabled() }
             .start(ContextCompat.getMainExecutor(context)) { event ->
                 when (event) {
-                    is VideoRecordEvent.Status ->
+                    is VideoRecordEvent.Status -> {
                         onSeconds((event.recordingStats.recordedDurationNanos / 1_000_000_000).toInt())
+                        onLevel(event.recordingStats.audioStats.audioAmplitude)
+                    }
                     is VideoRecordEvent.Pause -> onPaused(true)
                     is VideoRecordEvent.Resume -> onPaused(false)
                     is VideoRecordEvent.Finalize -> {

@@ -1,5 +1,7 @@
 package com.kalprix.perfectshot.video
 
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.camera.video.AudioProcessor
@@ -20,6 +22,9 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
     private var ready: ByteBuffer = NOTHING
     private var at = 0L
     private var broken = false
+    private var begunMs = 0L
+    private var begunAt = 0L
+    private val hurried = mutableSetOf<Int>()
     private var spentNs = 0L
     private var spentFrames = 0
     private var slowTimes = 0
@@ -35,6 +40,8 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
         at = 0
         broken = false
         desk.tooSlow = false
+        desk.behindMs = 0
+        begunMs = 0
         spentNs = 0
         spentFrames = 0
         slowTimes = 0
@@ -47,6 +54,9 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
             ready = inputBuffer
             return
         }
+        // Sound comes in small pieces, each needing its own turn, so this thread must not wait in line.
+        val thread = Process.myTid()
+        if (hurried.add(thread)) runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
         val sound = inputBuffer.asShortBuffer()
         val count = sound.remaining()
         if (input.size < count) input = ShortArray(count)
@@ -54,7 +64,14 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
         inputBuffer.position(inputBuffer.limit())
         val frames = count / engine.channelsIn
         SoundDesk.replaceForTest(input, frames, engine.channelsIn, at)
+        if (frames > 0 && begunMs == 0L) {
+            begunMs = SystemClock.elapsedRealtime()
+            begunAt = at
+        }
         at += frames
+        if (begunMs != 0L) {
+            desk.behindMs = SystemClock.elapsedRealtime() - begunMs - (at - begunAt) * 1000 / engine.rate
+        }
         val room = engine.room(frames)
         if (output.size < room) output = ShortArray(room)
         val start = System.nanoTime()
@@ -103,11 +120,20 @@ internal class SoundProcessor(private val desk: SoundDesk, private val shape: So
     override fun getOutput(): ByteBuffer = if (ready.hasRemaining()) ready else NOTHING
 
     override fun flush() {
+        begunMs = 0
+        calmDown()
         engine?.clear()
         ready = NOTHING
     }
 
+    /** These threads are shared with the rest of CameraX, so they go back to normal afterwards. */
+    private fun calmDown() {
+        for (thread in hurried) runCatching { Process.setThreadPriority(thread, Process.THREAD_PRIORITY_DEFAULT) }
+        hurried.clear()
+    }
+
     override fun reset() {
+        calmDown()
         desk.done(engine)
         engine = null
         ready = NOTHING

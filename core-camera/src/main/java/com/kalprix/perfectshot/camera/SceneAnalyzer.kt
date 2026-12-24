@@ -39,6 +39,8 @@ class SceneAnalyzer(
     private val uprightTurn: () -> Int,
     /** Shortest time between looks, or null to stop looking, for when the phone is too hot. */
     private val gapMs: () -> Long?,
+    /** Shortest time between searches for subjects, which are by far the heaviest part. */
+    private val detectGapMs: () -> Long,
     private val wantHistogram: () -> Boolean,
     /** Marks to work out for the screen, or null for none. */
     private val wantTools: () -> LiveTools?,
@@ -48,6 +50,8 @@ class SceneAnalyzer(
     private var started = false
     private var lastAt = 0L
     private var failures = 0
+    private var detectedAt = 0L
+    private var lastFound = Detections()
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(image: ImageProxy) {
@@ -74,11 +78,15 @@ class SceneAnalyzer(
             val light = measureLight(frame, mapper)
             val histogram = if (wantHistogram()) histogram(frame) else null
             val tools = wantTools()?.let { mark(frame, mapper, it) }
-            val found = try {
+            val found = if (now - detectedAt < detectGapMs()) lastFound else try {
                 val picture = testPicture?.let { InputImage.fromBitmap(it, 0) }
                     ?: InputImage.fromMediaImage(media, turn)
                 detector.detect(picture, now, mapper::uprightToScreen)
-                    .also { failures = 0 }
+                    .also {
+                        failures = 0
+                        lastFound = it
+                        detectedAt = now
+                    }
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
                 return

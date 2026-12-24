@@ -220,7 +220,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 // Keeps its place while recording, so that no button jumps.
                 if (recording != null) {
                     Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-                        if (camera.isPro && panel != Panel.SOUND) SoundMeter(camera.soundLevel, Modifier.width(220.dp))
+                        if (camera.isPro && panel != Panel.SOUND) SoundMeter({ camera.soundLevel }, Modifier.width(220.dp))
                     }
                 } else {
                     ModeRow(camera) {

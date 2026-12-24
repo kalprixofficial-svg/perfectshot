@@ -11,6 +11,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,13 +66,13 @@ private fun soundWords(level: SoundLevel?): String {
 
 /** One bar for each side, from -60 dB to the maximum. */
 @Composable
-fun SoundMeter(level: SoundLevel?, modifier: Modifier = Modifier) {
-    val latest by rememberUpdatedState(level)
-    var spoken by remember { mutableStateOf(level) }
+fun SoundMeter(read: () -> SoundLevel?, modifier: Modifier = Modifier) {
+    val latest by rememberUpdatedState(read)
+    var spoken by remember { mutableStateOf<SoundLevel?>(null) }
     // The words change more calmly than the bars, so a screen reader can keep up.
     LaunchedEffect(Unit) {
         while (true) {
-            spoken = latest
+            spoken = latest()
             delay(1000)
         }
     }
@@ -84,6 +85,8 @@ fun SoundMeter(level: SoundLevel?, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .semantics { contentDescription = words },
     ) {
+        // Read only while drawing, so that a moving bar never rebuilds the screen around it.
+        val level = read()
         val sides = if (level?.stereo == true) listOf(level.left, level.right) else listOf(level?.left ?: 0f)
         val gap = 2.dp.toPx()
         val tall = (size.height - gap * (sides.size - 1)) / sides.size
@@ -108,16 +111,19 @@ fun SoundPanel(camera: CameraController) {
     }
     val sound = camera.settings.sound
     val free = camera.recordedSeconds == null
+    val able = camera.effectsAdjustable
 
     if (camera.hasSoundPermission()) {
-        SoundMeter(camera.soundLevel)
-        if (camera.soundLevel?.overloaded == true) Reason("Too loud for the microphone itself. Move further away.")
+        SoundMeter({ camera.soundLevel })
+        val overloaded by remember(camera) { derivedStateOf { camera.soundLevel?.overloaded == true } }
+        if (overloaded) Reason("Too loud for the microphone itself. Move further away.")
     } else {
         Reason("The microphone isn't allowed yet. Press record once and allow it.")
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Title("Gain ${gainText(sound.gain)}")
+        Title("Gain ${gainText(sound.gain)}", able)
         Slider(
+            enabled = able,
             value = sound.gain.toFloat(),
             onValueChange = { moved -> camera.setSound { it.copy(gain = moved.roundToInt()) } },
             valueRange = GAIN_RANGE.first.toFloat()..GAIN_RANGE.last.toFloat(),
@@ -125,25 +131,27 @@ fun SoundPanel(camera: CameraController) {
         )
     }
 
-    Title("Wind reduction")
+    if (!able) Reason("To change effects while recording, turn at least one on before you start")
+
+    Title("Wind reduction", able)
     Choices {
         Strength.entries.forEach { each ->
-            Chip(each.label, selected = sound.wind == each, onClick = { camera.setSound { it.copy(wind = each) } }, description = "Wind reduction ${each.label}")
+            Chip(each.label, selected = sound.wind == each, enabled = able, onClick = { camera.setSound { it.copy(wind = each) } }, description = "Wind reduction ${each.label}")
         }
     }
-    Title("Noise reduction")
+    Title("Noise reduction", able)
     Choices {
         Strength.entries.forEach { each ->
-            Chip(each.label, selected = sound.clean == each, onClick = { camera.setSound { it.copy(clean = each) } }, description = "Noise reduction ${each.label}")
+            Chip(each.label, selected = sound.clean == each, enabled = able, onClick = { camera.setSound { it.copy(clean = each) } }, description = "Noise reduction ${each.label}")
         }
     }
     Reason("Wind lowers deep rumble. Noise lowers steady sounds such as fans.")
 
-    Title("More")
+    Title("More", able)
     val spatial = camera.ownMicChannels >= 4
     Choices {
-        Chip("Clear voice", selected = sound.voice, onClick = { camera.setSound { it.copy(voice = !it.voice) } })
-        Chip("Follow zoom", selected = sound.zoom, onClick = { camera.setSound { it.copy(zoom = !it.zoom) } })
+        Chip("Clear voice", selected = sound.voice, enabled = able, onClick = { camera.setSound { it.copy(voice = !it.voice) } })
+        Chip("Follow zoom", selected = sound.zoom, enabled = able, onClick = { camera.setSound { it.copy(zoom = !it.zoom) } })
         Chip("Spatial", selected = false, enabled = false, onClick = {})
     }
     Reason(

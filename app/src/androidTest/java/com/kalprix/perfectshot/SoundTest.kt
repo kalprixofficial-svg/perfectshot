@@ -65,27 +65,31 @@ class SoundTest : PhoneTest() {
         }
     }
 
-    private fun record(meanwhile: () -> Unit = {}) {
+    /** Returns whether the app warned that sound fell behind. */
+    private fun record(meanwhile: () -> Unit = {}): Boolean {
         val before = count(videos)
         tapOn(By.desc("Record video"))
         assertTrue("Did not start", appears(By.desc(Pattern.compile("Recording 00:(0[4-9]|[1-5]\\d)")), 90))
         meanwhile()
-        tapOn(By.desc("Stop recording"))
+        phone.findObject(By.desc("Stop recording")).click()
+        val warned = appears(By.text(Pattern.compile("Video saved, but your phone was too busy.*")), 12)
         assertTrue("Did not stop", appears(By.desc("Record video"), 40))
         Thread.sleep(2000)
         assertEquals(before + 1, count(videos))
+        return warned
     }
 
     private class Sound(val rate: Int, val sides: List<FloatArray>)
 
-    private fun savedSound(): Sound {
+    private fun savedSound(warned: Boolean = false): Sound {
         val reader = MediaExtractor()
         reader.setDataSource(instrumentation.targetContext, newest(videos), null)
         val track = (0 until reader.trackCount).first { reader.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio") }
         val video = (0 until reader.trackCount).first { it != track }
         val lengths = listOf(track, video).map { reader.getTrackFormat(it).getLong(MediaFormat.KEY_DURATION) / 1000 }
         Log.i("PerfectShotTest", "Sound lasts ${lengths[0]} ms, picture ${lengths[1]} ms")
-        assertTrue("Sound ${lengths[0]} ms, picture ${lengths[1]} ms", abs(lengths[0] - lengths[1]) < 1500)
+        // The virtual phone has no graphics chip, so in Pro it can be too slow for effects. Then the app must say so.
+        assertTrue("Sound ${lengths[0]} ms, picture ${lengths[1]} ms, warned $warned", abs(lengths[0] - lengths[1]) < 1500 || warned)
         reader.selectTrack(track)
         val format = reader.getTrackFormat(track)
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
@@ -127,7 +131,7 @@ class SoundTest : PhoneTest() {
     private fun tone(sound: Sound, side: Int, hertz: Int): Double {
         val length = sound.rate / 10
         val data = sound.sides[side]
-        val found = (5 until data.size / length - 2).map { part ->
+        val found = (3 until data.size / length - 1).map { part ->
             var x = 0.0
             var y = 0.0
             for (i in part * length until (part + 1) * length) {
@@ -136,13 +140,14 @@ class SoundTest : PhoneTest() {
             }
             2 * sqrt(x * x + y * y) / length
         }.sorted()
+        assertTrue("Too little sound to measure: ${data.size}", found.isNotEmpty())
         return found[found.size / 2]
     }
 
     @Test
     fun soundControlsReachTheSavedVideo() = app("sound", SoundSettings(wind = Strength.HIGH, gain = 6)) {
-        record { picture("a-recording") }
-        val sound = savedSound()
+        val warned = record { picture("a-recording") }
+        val sound = savedSound(warned)
         val rumble = tone(sound, 0, 50)
         val left = tone(sound, 0, 1000)
         val right = tone(sound, sound.sides.size - 1, 2000)
@@ -158,8 +163,8 @@ class SoundTest : PhoneTest() {
 
     @Test
     fun oneMicrophoneCanBeRecordedAlone() = app("one-mic", SoundSettings(shape = SoundShape.MIC_2)) {
-        record()
-        val sound = savedSound()
+        val warned = record()
+        val sound = savedSound(warned)
         val own = tone(sound, 0, 2000)
         val other = tone(sound, 0, 1000)
         val rumble = tone(sound, 0, 50)
@@ -168,6 +173,15 @@ class SoundTest : PhoneTest() {
         assertEquals(0.1, own, 0.02)
         assertTrue("$other", other < 0.01)
         assertEquals("Untouched rumble", 0.3, rumble, 0.05)
+    }
+
+    @Test
+    fun ordinaryProSoundIsComplete() = app("plain", SoundSettings()) {
+        val warned = record()
+        assertFalse(warned)
+        val sound = savedSound()
+        assertEquals("Stereo", 2, sound.sides.size)
+        assertEquals("Full quality", 48_000, sound.rate)
     }
 
     @Test

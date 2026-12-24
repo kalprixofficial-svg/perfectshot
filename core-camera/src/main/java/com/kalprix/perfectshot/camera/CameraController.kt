@@ -541,7 +541,20 @@ class CameraController(
     /** The sound panel shows the level, so the microphone listens while it is open. */
     fun showSound(open: Boolean) {
         soundPanelOpen = open
+        if (!open) syncSound()
         updateListening()
+    }
+
+    /** Whether the present setup runs sound through the app's own processing. */
+    private var processing = false
+
+    /** Sound effects can only be changed during a recording that was started with one of them on. */
+    var effectsAdjustable by mutableStateOf(true)
+        private set
+
+    /** Brings in the sound processing only once an effect is wanted, or takes it out again. */
+    private fun syncSound() {
+        if (isVideo && !recorder.isRecording && videoCapture != null && processing != sound.changesSound) bind()
     }
 
     private fun updateListening() {
@@ -558,9 +571,9 @@ class CameraController(
             meterJob = owner.lifecycleScope.launch {
                 while (true) {
                     desk.zoom = zoom
-                    soundLevel = desk.level()
+                    if (processing || !recorder.isRecording) soundLevel = desk.level()
                     desk.channelsIn?.let { micChannels = it }
-                    delay(80)
+                    delay(120)
                 }
             }
         }
@@ -1211,6 +1224,7 @@ class CameraController(
             recorder.stop()
             return
         }
+        syncSound()
         val video = videoCapture
         if (video == null) {
             notice = Notice("The camera is still starting")
@@ -1232,13 +1246,25 @@ class CameraController(
         recordedSeconds = 0
         desk.stopListening()
         desk.zoom = zoom
+        desk.behindMs = 0
+        desk.tooSlow = false
+        effectsAdjustable = processing
         recorder.start(
             video,
             onSeconds = { if (recorder.isRecording) recordedSeconds = it },
+            onLevel = { loud ->
+                if (!processing && isPro && recorder.isRecording) {
+                    val level = loud.toFloat()
+                    soundLevel = SoundLevel(level, level)
+                }
+            },
             onPaused = { paused = it },
             onFinished = { saved ->
                 recordedSeconds = null
                 paused = false
+                effectsAdjustable = true
+                val behind = desk.behindMs
+                Log.i(TAG, "Recording done, processed: $processing, sound behind by $behind ms")
                 storageWatch?.cancel()
                 measureSpace()
                 if (saved != null) lastPhoto = saved
@@ -1248,6 +1274,10 @@ class CameraController(
                 stopReason = null
                 notice = when {
                     saved == null -> Notice("That video could not be saved", important = true)
+                    processing && behind > 1000 -> Notice(
+                        "Video saved, but your phone was too busy: the last ${(behind + 500) / 1000} seconds have no sound. Turn sound effects off to avoid this.",
+                        important = true,
+                    )
                     desk.tooSlow -> Notice("Video saved. Your phone was too busy for the sound effects, so part of the sound is plain.", important = true)
                     why != null -> Notice("$why, so recording stopped. Your video is saved.", important = true)
                     else -> Notice("Video saved to gallery")
@@ -1532,6 +1562,7 @@ class CameraController(
         val scene = SceneAnalyzer(
             mirrored = isFront,
             gapMs = { heat.analysisGapMs },
+            detectGapMs = { if (isVideo) 500 else 0 },
             wantHistogram = { settings.histogram && settings.pro },
             wantTools = { liveTools.takeIf { isVideo && isPro && it.any } },
             uprightTurn = { active.cameraInfo.getSensorRotationDegrees(captureRotation) },
@@ -1546,7 +1577,8 @@ class CameraController(
     private fun soundPlan(): SoundPlan {
         updateMics()
         desk.tuning = sound
-        return SoundPlan(microphones.source(micInUse), sound.shape, desk.takeIf { isPro })
+        processing = sound.changesSound
+        return SoundPlan(microphones.source(micInUse), sound.shape, stereo = isPro, desk = desk.takeIf { processing })
     }
 
     /** With [look], recordings get the colour look, and the picture is measured for the meter. */

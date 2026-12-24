@@ -18,6 +18,10 @@ data class SoundSettings(
     val zoom: Boolean = false,
     /** In decibels. */
     val gain: Int = 0,
-)
+) {
+    /** Whether anything has to be done to the sound at all. */
+    val changesSound: Boolean
+        get() = shape != SoundShape.STEREO || wind != Strength.OFF || clean != Strength.OFF || voice || zoom || gain != 0
+}
 
 val GAIN_RANGE = -12..24

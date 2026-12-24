@@ -20,6 +20,8 @@ class SoundDesk {
         }
     /** The last recording gave up on processing, because this phone was too slow for it. */
     @Volatile var tooSlow = false
+    /** How far the processed sound is behind the picture. */
+    @Volatile var behindMs = 0L
     @Volatile var zoom = 1f
         set(value) {
             field = value
