@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -61,7 +62,6 @@ class VideoRecorder(context: Context) {
     }
 
     /** [holdRate] is false when the camera can only keep the frame rate with a hand-set exposure. */
-    @SuppressLint("WrongConstant") // Any of Android's sound sources works here.
     @OptIn(ExperimentalAudioApi::class)
     fun newUseCase(video: VideoSettings, holdRate: Boolean, sound: SoundPlan): VideoCapture<Recorder> {
         val quality = QUALITIES[video.size] ?: Quality.FHD
@@ -71,7 +71,7 @@ class VideoRecorder(context: Context) {
             )
             .setVideoMimeType(video.codec.type)
             .setTargetVideoEncodingBitRate(bitRate(video))
-            .setAudioSource(sound.source)
+        if (sound.source != MediaRecorder.AudioSource.CAMCORDER) useSource(making, sound.source)
         if (sound.desk != null) {
             making.setTargetAudioChannelCount(2)
             making.setAudioProcessors(listOf(SoundProcessor(sound.desk, sound.shape)))
@@ -81,6 +81,16 @@ class VideoRecorder(context: Context) {
         if (holdRate) builder.setTargetFrameRate(Range(video.fps, video.fps))
         if (video.steady.electronic) builder.setVideoStabilizationEnabled(true)
         return builder.build()
+    }
+
+    /**
+     * CameraX has no public way yet to record from a plugged-in microphone. This setting exists but
+     * is meant for its own use, so it is only touched when such a microphone is wanted, and has to
+     * be checked again whenever CameraX is updated.
+     */
+    @SuppressLint("RestrictedApi", "WrongConstant")
+    private fun useSource(making: Recorder.Builder, source: Int) {
+        making.setAudioSource(source)
     }
 
     fun pause() {
