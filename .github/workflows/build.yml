@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 130
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -49,15 +49,15 @@ jobs:
           profile: pixel_6
           disk-size: 4096M
           emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated
-          script: adb shell settings put global hide_error_dialogs 1; ./gradlew connectedDebugAndroidTest -Pemulator --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated -grpc 8554
+          script: bash .github/phone/run.sh
 
       - name: Check that every test really ran
         run: |
           WANTED=$(grep -rhE '^\s*@Test' app/src/androidTest | wc -l)
-          RAN=$(grep -rhoE '<testcase ' app/build/outputs/androidTest-results/connected --include='*.xml' | wc -l)
+          RAN=$(grep -rhoE '<testcase ' kept/*/results --include='*.xml' | wc -l)
           echo "$RAN of $WANTED tests ran"
-          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 30
+          test "$RAN" -eq "$WANTED" && test "$WANTED" -ge 37
 
       - name: Keep screenshots and logs
         if: always()
@@ -66,14 +66,14 @@ jobs:
           name: virtual-phone
           path: |
             logcat.txt
-            app/build/outputs/connected_android_test_additional_output/
+            kept/
             app/build/reports/androidTests/
 
       - name: Save screenshots to a side branch
         if: always()
         run: |
           mkdir -p /tmp/shots && (cp logcat.txt /tmp/shots/ || echo none > /tmp/shots/none.txt)
-          find app/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} /tmp/shots/ \; || true
+          find kept -name '*.png' -exec cp {} /tmp/shots/ \; || true
           cd /tmp/shots && git init -q -b test-screenshots && git add -A
           git -c user.name=build -c user.email=build@localhost commit -qm "Run ${{ github.run_number }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" test-screenshots
