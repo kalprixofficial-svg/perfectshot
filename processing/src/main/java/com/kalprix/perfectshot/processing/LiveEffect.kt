@@ -39,9 +39,9 @@ class LiveEffect private constructor(targets: Int, worker: LiveWorker, onProblem
             worker.steadier = steadier
         }
 
-        /** Also draws chosen frames onto [surface], 30 to a second of video, for a time-lapse. */
-        fun film(surface: Surface, width: Int, height: Int, mirrored: Boolean, keep: (Long) -> Boolean) =
-            worker.executor.execute { worker.film(surface, width, height, mirrored, keep) }
+        /** Also draws chosen frames onto [surface], for a time-lapse. [showAt] gives a frame's place in the video, or null to skip it. */
+        fun film(surface: Surface, width: Int, height: Int, mirrored: Boolean, showAt: (Long) -> Long?) =
+            worker.executor.execute { worker.film(surface, width, height, mirrored, showAt) }
 
         /** [then] runs once no more frames will be drawn. */
         fun stopFilming(then: () -> Unit) = worker.executor.execute {
@@ -73,11 +73,9 @@ internal class LiveWorker : SurfaceProcessor {
     private val place = FloatArray(16)
     private var film: Film? = null
 
-    private class Film(val window: EGLSurface, val width: Int, val height: Int, val place: FloatArray, val keep: (Long) -> Boolean) {
-        var frames = 0L
-    }
+    private class Film(val window: EGLSurface, val width: Int, val height: Int, val place: FloatArray, val showAt: (Long) -> Long?)
 
-    fun film(surface: Surface, width: Int, height: Int, mirrored: Boolean, keep: (Long) -> Boolean) {
+    fun film(surface: Surface, width: Int, height: Int, mirrored: Boolean, showAt: (Long) -> Long?) {
         stopFilming()
         safely("starting a time-lapse") {
             val upright = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
@@ -86,7 +84,7 @@ internal class LiveWorker : SurfaceProcessor {
                 Matrix.translateM(upright, 0, 1f, 0f, 0f)
                 Matrix.scaleM(upright, 0, -1f, 1f, 1f)
             }
-            film = Film(ready().window(surface), width, height, upright, keep)
+            film = Film(ready().window(surface), width, height, upright, showAt)
         }
     }
 
@@ -185,13 +183,14 @@ internal class LiveWorker : SurfaceProcessor {
             if (!drawn) safely("closing the live view") { outputs.remove(output)?.let(gl::forget) }
         }
         val film = film
-        if (film != null && film.keep(frames.timestamp)) {
+        val showAt = film?.showAt(frames.timestamp)
+        if (film != null && showAt != null) {
             safely("filming a time-lapse") {
                 gl.use(film.window)
                 GLES20.glViewport(0, 0, film.width, film.height)
                 val (x, y) = sharpenStep(film.width, film.height)
                 program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, camera, x, y, numbers, LiveTools(), film.place, motion)
-                EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), film.window, film.frames++ * 1_000_000_000L / 30)
+                EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), film.window, showAt)
                 gl.show(film.window)
             }
         }

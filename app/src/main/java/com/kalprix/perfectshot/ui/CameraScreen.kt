@@ -363,9 +363,10 @@ private fun TopBar(
                 text = if (camera.isVideo) {
                     "${camera.video.kind.label.replace("Standard", "Video")} · ${timeText(camera.videoSecondsLeft)} left"
                 } else {
-                    sceneText(camera.tracked.scene, camera.photoMode, camera.isDark) + if (camera.tripod) " · Steady" else ""
+                    sceneText(camera.tracked.scene, camera.photoMode, camera.isDark)
                 },
                 onLongPress = onOpenReport,
+                resting = camera.tripod,
             )
         } else {
             Spacer(Modifier.size(48.dp))

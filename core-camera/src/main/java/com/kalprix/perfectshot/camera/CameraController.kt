@@ -1449,9 +1449,9 @@ class CameraController(
         LiveEffect.film(surface, short, long, mirrored = isFront) { ns ->
             if (paused && last > 0) skipped += ns - last
             last = ns
-            !paused && clock.take(ns - skipped)
+            if (paused) null else clock.take(ns - skipped)
         }
-        countFilming { clock.taken / 30 }
+        countFilming { (clock.filmedNs / 1_000_000_000L).toInt() }
         return true
     }
 

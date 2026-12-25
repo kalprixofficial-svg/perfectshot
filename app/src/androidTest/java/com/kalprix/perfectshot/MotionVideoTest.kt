@@ -19,7 +19,9 @@ import com.kalprix.perfectshot.settings.VideoSize
 import java.util.regex.Pattern
 import kotlin.math.abs
 import kotlin.math.sqrt
+import com.kalprix.perfectshot.camera.CameraController
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,8 +37,19 @@ class MotionVideoTest : PhoneTest() {
         Thread.sleep(1500)
     }
 
+    /** Measured on the virtual phone: its camera reports a far wider lens than it draws with. */
+    @Before
+    fun knowTheVirtualCamera() {
+        CameraController.testLens = 0.733f
+        CameraController.testDelayNs = 40_000_000L
+    }
+
     @After
-    fun holdStill() = pose("still")
+    fun holdStill() {
+        CameraController.testLens = null
+        CameraController.testDelayNs = 0
+        pose("still")
+    }
 
     /** Frames of a video made in this pose, each [WIDE] pixels wide and in grey. */
     private fun film(name: String, pose: String, kind: VideoKind, horizon: Boolean): List<Bitmap> {
