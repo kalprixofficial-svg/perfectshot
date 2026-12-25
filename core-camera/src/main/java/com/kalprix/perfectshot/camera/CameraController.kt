@@ -205,6 +205,7 @@ class CameraController(
     private var redEyePhoto: Job? = null
     private var storageWatch: Job? = null
     private var stopReason: String? = null
+    private var levelShownAt = 0L
     private var checks = mutableMapOf<String, Job>()
 
     /** The choices that are remembered. Change them only through the functions below. */
@@ -1407,7 +1408,10 @@ class CameraController(
             withSound = !kind.silent,
             onSeconds = { if (recorder.isRecording && !kind.highSpeed) recordedSeconds = it },
             onLevel = { loud ->
-                if (!processing && isPro && recorder.isRecording) {
+                // This comes with every tiny piece of sound, far more often than a meter needs redrawing.
+                val now = SystemClock.elapsedRealtime()
+                if (!processing && isPro && recorder.isRecording && now - levelShownAt >= 120) {
+                    levelShownAt = now
                     val level = loud.toFloat()
                     soundLevel = SoundLevel(level, level)
                 }
