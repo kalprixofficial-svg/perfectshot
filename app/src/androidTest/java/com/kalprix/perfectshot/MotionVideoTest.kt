@@ -68,11 +68,13 @@ class MotionVideoTest : PhoneTest() {
         return frames
     }
 
+    // The television in the virtual room plays a moving pattern, so only the furniture below it counts.
+
     /** How far sideways the picture has moved compared with [first], found by sliding one over the other. */
     private fun shift(first: Bitmap, now: Bitmap): Int = (-60..60).minBy { by ->
         var sum = 0.0
         var n = 0
-        for (y in 60 until first.height - 60 step 9) for (x in 64 until WIDE - 64 step 3) {
+        for (y in first.height * 58 / 100 until first.height * 96 / 100 step 5) for (x in 64 until WIDE - 64 step 3) {
             sum += abs(Color.green(first.getPixel(x, y)) - Color.green(now.getPixel(x + by, y)))
             n++
         }
@@ -99,7 +101,7 @@ class MotionVideoTest : PhoneTest() {
     private fun difference(a: Bitmap, b: Bitmap): Double {
         var sum = 0.0
         var n = 0
-        for (y in 20 until a.height - 20 step 4) for (x in 10 until WIDE - 10 step 4) {
+        for (y in a.height * 58 / 100 until a.height - 10 step 3) for (x in 10 until WIDE - 10 step 4) {
             sum += abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x, y)))
             n++
         }
