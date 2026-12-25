@@ -57,8 +57,10 @@ class ModesTest : PhoneTest() {
         meanwhile()
         tapOn(By.desc("Stop recording"))
         assertTrue("Did not stop", appears(By.desc("Record video"), 40))
-        Thread.sleep(2000)
-        assertEquals(before + 1, count(videos))
+        val end = System.currentTimeMillis() + 20_000
+        while (count(videos) == before && System.currentTimeMillis() < end) Thread.sleep(300)
+        assertEquals("Videos saved", before + 1, count(videos))
+        Thread.sleep(1000)
     }
 
     private fun <T> newestVideo(use: (MediaMetadataRetriever) -> T): T {

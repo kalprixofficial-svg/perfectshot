@@ -51,6 +51,7 @@ class SceneAnalyzer(
     private var lastAt = 0L
     private var failures = 0
     private var detectedAt = 0L
+    private var detectTook = 0L
     private var lastFound = Detections()
 
     @OptIn(ExperimentalGetImage::class)
@@ -78,14 +79,15 @@ class SceneAnalyzer(
             val light = measureLight(frame, mapper)
             val histogram = if (wantHistogram()) histogram(frame) else null
             val tools = wantTools()?.let { mark(frame, mapper, it) }
-            val found = if (now - detectedAt < detectGapMs()) lastFound else try {
+            val found = if (now - detectedAt < restMs()) lastFound else try {
                 val picture = testPicture?.let { InputImage.fromBitmap(it, 0) }
                     ?: InputImage.fromMediaImage(media, turn)
                 detector.detect(picture, now, mapper::uprightToScreen)
                     .also {
                         failures = 0
                         lastFound = it
-                        detectedAt = now
+                        detectedAt = SystemClock.elapsedRealtime()
+                        detectTook = detectedAt - now
                     }
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -97,6 +99,12 @@ class SceneAnalyzer(
             }
             onFrame(SceneFrame(found, light, histogram, tools))
         }
+    }
+
+    /** Where detection may rest at all, a slow phone rests longer, so it is never busy with it for long. */
+    private fun restMs(): Long {
+        val asked = detectGapMs()
+        return if (asked == 0L) 0 else maxOf(asked, detectTook * 5)
     }
 
     private fun histogram(frame: ImageProxy): FloatArray {

@@ -978,7 +978,19 @@ class CameraController(
     /** The look in use: Simple Mode always gives the camera's own picture. */
     private val look: Look get() = if (isPro && looksWork) settings.look else Look()
 
+    /** Drawing every frame costs a lot, so video only does it once a look or steadying asks for it. */
+    private var drawing = false
+
     fun setLook(look: Look) {
+        if (isVideo && !drawing && !look.untouched) {
+            if (busy) {
+                if (notice == null) notice = Notice("To change the look while recording, start with one on")
+                return
+            }
+            settings = settings.copy(look = look)
+            bind()
+            return
+        }
         settings = settings.copy(look = look)
         showLook()
     }
@@ -1630,7 +1642,7 @@ class CameraController(
         }
     }
 
-    private enum class Setup { FULL, NO_ANALYSIS, BASIC, VIDEO_FULL, VIDEO_EFFECT, VIDEO, VIDEO_PLAIN, SLOW, LAPSE_FULL, LAPSE }
+    private enum class Setup { FULL, NO_ANALYSIS, BASIC, VIDEO_FULL, VIDEO_LOOKING, VIDEO_EFFECT, VIDEO, VIDEO_PLAIN, SLOW, LAPSE_FULL, LAPSE }
 
     private fun bind() {
         val cameras = provider ?: return
@@ -1659,14 +1671,16 @@ class CameraController(
     private fun videoSetups(): List<Setup> {
         val plan = video
         val own = plan.kind.moving || plan.horizon
+        val draw = own || !look.untouched
         return when {
             plan.kind.highSpeed -> listOf(Setup.SLOW)
             plan.kind.lapse -> if (isPro) listOf(Setup.LAPSE_FULL, Setup.LAPSE) else listOf(Setup.LAPSE)
-            plan.kind == VideoKind.CINEMATIC -> listOf(Setup.VIDEO_FULL)
+            plan.kind == VideoKind.CINEMATIC -> listOf(if (draw) Setup.VIDEO_FULL else Setup.VIDEO_LOOKING)
             // Long recordings skip scene analysis to stay cool, unless the exposure depends on it.
             plan.kind == VideoKind.LONG && !(isPro && shot.halfManual) ->
-                if (isPro || own) listOf(Setup.VIDEO_EFFECT, Setup.VIDEO) else listOf(Setup.VIDEO)
-            isPro -> listOf(Setup.VIDEO_FULL, Setup.VIDEO_EFFECT, Setup.VIDEO)
+                if (draw) listOf(Setup.VIDEO_EFFECT, Setup.VIDEO) else listOf(Setup.VIDEO)
+            isPro && draw -> listOf(Setup.VIDEO_FULL, Setup.VIDEO_EFFECT, Setup.VIDEO)
+            isPro -> listOf(Setup.VIDEO_LOOKING, Setup.VIDEO)
             own -> listOf(Setup.VIDEO_EFFECT)
             else -> listOf(Setup.VIDEO)
         }
@@ -1724,6 +1738,7 @@ class CameraController(
         clearCamera(cameras)
         when (setup) {
             Setup.VIDEO_FULL -> return@attempt bindVideo(cameras, looking = true, effect = true, plain = false)
+            Setup.VIDEO_LOOKING -> return@attempt bindVideo(cameras, looking = true, effect = false, plain = false)
             Setup.VIDEO_EFFECT -> return@attempt bindVideo(cameras, looking = false, effect = true, plain = false)
             Setup.VIDEO -> return@attempt bindVideo(cameras, looking = false, effect = false, plain = false)
             Setup.VIDEO_PLAIN -> return@attempt bindVideo(cameras, looking = false, effect = false, plain = true)
@@ -1805,7 +1820,7 @@ class CameraController(
         val scene = SceneAnalyzer(
             mirrored = isFront,
             gapMs = { heat.analysisGapMs },
-            detectGapMs = { if (isVideo) 500 else 0 },
+            detectGapMs = { if (recorder.isRecording) 1000 else if (isVideo) 500 else 0 },
             wantHistogram = { settings.histogram && settings.pro },
             wantTools = { liveTools.takeIf { isVideo && isPro && it.any && motionCrop == 1f } },
             uprightTurn = { active.cameraInfo.getSensorRotationDegrees(captureRotation) },
@@ -1928,6 +1943,7 @@ class CameraController(
             setUpSteadying(plan)
             showLook()
             useCases.addEffect(newEffect(video = true))
+            drawing = true
         }
         val active = cameras.bindToLifecycle(owner, selector(), useCases.build())
         videoCapture = capture
@@ -2085,6 +2101,7 @@ class CameraController(
         exposing = false
         colourTransform = null
         steadier = null
+        drawing = false
         motionCrop = 1f
         LiveEffect.steady(null)
         watchMotion()
