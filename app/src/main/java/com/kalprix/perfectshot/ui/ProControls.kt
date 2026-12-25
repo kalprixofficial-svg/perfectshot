@@ -32,6 +32,7 @@ import com.kalprix.perfectshot.camera.isoStops
 import com.kalprix.perfectshot.camera.nearestIndex
 import com.kalprix.perfectshot.camera.shutterStops
 import com.kalprix.perfectshot.capability.shutterText
+import com.kalprix.perfectshot.settings.VideoKind
 import com.kalprix.perfectshot.settings.WhiteBalance
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -166,7 +167,9 @@ fun ShutterPanel(camera: CameraController) {
         "Shutter speed",
         when {
             !able -> "This lens does not let apps set shutter speed"
+            camera.isVideo && camera.video.kind == VideoKind.CINEMATIC -> "Auto keeps 1/48 for film-like movement, faster only in strong light"
             camera.isVideo -> "For natural movement, use about 1/${camera.video.fps * 2}"
+            camera.tripod && camera.shot.shutterNs == null -> "The phone is resting firmly, so Auto may go up to 1 second"
             slow -> "Rest the phone on something. The live view shows an estimate."
             else -> "Fast freezes movement; slow lets in more light"
         },

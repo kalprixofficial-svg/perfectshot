@@ -12,6 +12,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
+import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.DynamicRange
@@ -42,7 +43,10 @@ class VideoRecorder(context: Context) {
     private val context = context.applicationContext
     private var recording: Recording? = null
 
-    val isRecording: Boolean get() = recording != null
+    private var lapse: LapseRecorder? = null
+    private var endLapse: (() -> Unit)? = null
+
+    val isRecording: Boolean get() = recording != null || lapse != null
 
     fun hasSoundPermission() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -97,6 +101,41 @@ class VideoRecorder(context: Context) {
         making.setAudioSource(source)
     }
 
+    /**
+     * Starts a silent time-lapse and returns where to draw its frames, or null if it can't start.
+     * [onStop] must stop the drawing, and then call [finishLapse].
+     */
+    fun startLapse(width: Int, height: Int, bitsPerSecond: Int, turn: Int, onStop: () -> Unit): Surface? {
+        val made = LapseRecorder.start(context, newName(), width, height, bitsPerSecond, turn) ?: return null
+        lapse = made
+        endLapse = onStop
+        return made.surface
+    }
+
+    fun finishLapse(onFinished: (Uri?) -> Unit) {
+        lapse?.finish {
+            lapse = null
+            onFinished(it)
+        }
+    }
+
+    private fun newName() = "PerfectShot_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}.mp4"
+
+    /** Slow motion this phone can really record: the camera and the encoder both have to agree. */
+    fun highSpeedSizes(info: CameraInfo): Set<VideoSize> = runCatching {
+        val able = Recorder.getHighSpeedVideoCapabilities(info) ?: return@runCatching emptySet<VideoSize>()
+        able.getSupportedQualities(DynamicRange.SDR).mapNotNull { q -> QUALITIES.entries.firstOrNull { it.value == q }?.key }.toSet()
+    }.getOrDefault(emptySet())
+
+    fun newSlowUseCase(video: VideoSettings): VideoCapture<Recorder> {
+        val quality = QUALITIES.getValue(video.size)
+        val recorder = Recorder.Builder()
+            .setQualitySelector(QualitySelector.from(quality))
+            .setTargetVideoEncodingBitRate(bitRate(video))
+            .build()
+        return VideoCapture.withOutput(recorder)
+    }
+
     fun pause() {
         recording?.pause()
     }
@@ -110,10 +149,9 @@ class VideoRecorder(context: Context) {
      * A recording cut short, such as by leaving the app, is still saved up to that point.
      */
     @SuppressLint("MissingPermission") // Sound is only switched on when it has been allowed.
-    fun start(video: VideoCapture<Recorder>, onSeconds: (Int) -> Unit, onLevel: (Double) -> Unit, onPaused: (Boolean) -> Unit, onFinished: (Uri?) -> Unit) {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+    fun start(video: VideoCapture<Recorder>, withSound: Boolean, onSeconds: (Int) -> Unit, onLevel: (Double) -> Unit, onPaused: (Boolean) -> Unit, onFinished: (Uri?) -> Unit) {
         val details = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "PerfectShot_$stamp.mp4")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, newName())
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/PerfectShot")
@@ -124,7 +162,7 @@ class VideoRecorder(context: Context) {
             .setContentValues(details)
             .build()
         recording = video.output.prepareRecording(context, output)
-            .apply { if (hasSoundPermission()) withAudioEnabled() }
+            .apply { if (withSound && hasSoundPermission()) withAudioEnabled() }
             .start(ContextCompat.getMainExecutor(context)) { event ->
                 when (event) {
                     is VideoRecordEvent.Status -> {
@@ -148,6 +186,8 @@ class VideoRecorder(context: Context) {
     }
 
     fun stop() {
+        endLapse?.invoke()
+        endLapse = null
         recording?.stop()
     }
 

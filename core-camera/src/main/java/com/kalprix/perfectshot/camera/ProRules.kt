@@ -88,13 +88,13 @@ fun meterStops(brightness: Float): Float {
  * With only ISO or only shutter set by hand, moves the other one towards a correct exposure.
  * [error] is the meter reading minus the exposure compensation asked for.
  */
-fun fillIn(shot: ManualShot, now: Pair<Int, Long>, error: Float, isoRange: IntRange, shutterRange: LongRange): Pair<Int, Long> {
+fun fillIn(shot: ManualShot, now: Pair<Int, Long>, error: Float, isoRange: IntRange, shutterRange: LongRange, longestNs: Long = PREVIEW_LONGEST_NS): Pair<Int, Long> {
     val (iso, ns) = now
     val steer = if (abs(error) < 0.12f) 1.0 else 2.0.pow(-error * 0.5)
     return when {
         shot.iso != null -> {
-            // Slower than this would blur in the hand and freeze the live view.
-            val longest = min(shutterRange.last, PREVIEW_LONGEST_NS)
+            // Slower than this would blur in the hand.
+            val longest = min(shutterRange.last, longestNs)
             shot.iso to (ns * steer).toLong().coerceIn(shutterRange.first, longest)
         }
         shot.shutterNs != null -> (iso * steer).roundToInt().coerceIn(isoRange) to shot.shutterNs

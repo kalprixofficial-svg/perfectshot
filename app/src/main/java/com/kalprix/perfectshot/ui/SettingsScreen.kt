@@ -65,6 +65,17 @@ fun SettingsScreen(
                 modifier = Modifier.semantics { contentDescription = "Remember my settings" },
             )
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Anti-shake photos", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Hint("In dim light, waits up to a third of a second for a calmer hand. Also asks for optical stabilisation where the lens has it.")
+            }
+            Switch(
+                checked = settings.antiShake,
+                onCheckedChange = { onChange(settings.copy(antiShake = it)) },
+                modifier = Modifier.semantics { contentDescription = "Anti-shake photos" },
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Device report", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Hint("Shows what your phone lets this app do, and tests it")

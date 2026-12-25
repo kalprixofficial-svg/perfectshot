@@ -6,8 +6,10 @@ import android.opengl.EGL14
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.Matrix
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import androidx.camera.core.CameraEffect
@@ -32,6 +34,21 @@ class LiveEffect private constructor(targets: Int, worker: LiveWorker, onProblem
             worker.tools = tools
         }
 
+        /** Steadies the picture from the next frame on, or with null leaves it alone. */
+        fun steady(steadier: Steadier?) {
+            worker.steadier = steadier
+        }
+
+        /** Also draws chosen frames onto [surface], 30 to a second of video, for a time-lapse. */
+        fun film(surface: Surface, width: Int, height: Int, mirrored: Boolean, keep: (Long) -> Boolean) =
+            worker.executor.execute { worker.film(surface, width, height, mirrored, keep) }
+
+        /** [then] runs once no more frames will be drawn. */
+        fun stopFilming(then: () -> Unit) = worker.executor.execute {
+            worker.stopFilming()
+            then()
+        }
+
         /** With [video], recordings get everything that is shown, so [show] must then be given no tools. */
         fun create(video: Boolean, onProblem: (Throwable) -> Unit) =
             LiveEffect(if (video) PREVIEW or VIDEO_CAPTURE else PREVIEW, worker, onProblem)
@@ -44,6 +61,7 @@ internal class LiveWorker : SurfaceProcessor {
 
     @Volatile var numbers = Look().numbers()
     @Volatile var tools = LiveTools()
+    @Volatile var steadier: Steadier? = null
 
     private var gl: Gl? = null
     private var program: LookProgram? = null
@@ -51,6 +69,31 @@ internal class LiveWorker : SurfaceProcessor {
     private var newest: SurfaceTexture? = null
     private val camera = FloatArray(16)
     private val placed = FloatArray(16)
+    private val inverse = FloatArray(16)
+    private val place = FloatArray(16)
+    private var film: Film? = null
+
+    private class Film(val window: EGLSurface, val width: Int, val height: Int, val place: FloatArray, val keep: (Long) -> Boolean) {
+        var frames = 0L
+    }
+
+    fun film(surface: Surface, width: Int, height: Int, mirrored: Boolean, keep: (Long) -> Boolean) {
+        stopFilming()
+        safely("starting a time-lapse") {
+            val upright = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+            if (mirrored) {
+                // The live view of a front camera is a mirror; a video shouldn't be.
+                Matrix.translateM(upright, 0, 1f, 0f, 0f)
+                Matrix.scaleM(upright, 0, -1f, 1f, 1f)
+            }
+            film = Film(ready().window(surface), width, height, upright, keep)
+        }
+    }
+
+    fun stopFilming() {
+        film?.let { safely("ending a time-lapse") { gl?.forget(it.window) } }
+        film = null
+    }
 
     private fun ready(): Gl = gl ?: Gl().also {
         gl = it
@@ -121,20 +164,36 @@ internal class LiveWorker : SurfaceProcessor {
             fresh = true
         }
         if (!fresh) return
+        // Worked out once for each frame, so that the screen and the recording always match.
+        val motion = steadier?.matrix(sensorTime(frames.timestamp, SystemClock.elapsedRealtimeNanos(), System.nanoTime()))
+            ?: Steadier.STILL
+        Matrix.invertM(inverse, 0, camera, 0)
         for ((output, surface) in outputs.toMap()) {
             var drawn = false
             safely("drawing the live view") {
                 output.updateTransformMatrix(placed, camera)
                 gl.use(surface)
+                Matrix.multiplyMM(place, 0, inverse, 0, placed, 0)
                 val size = output.size
                 GLES20.glViewport(0, 0, size.width, size.height)
                 val (x, y) = sharpenStep(size.width, size.height)
-                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, placed, x, y, numbers, tools)
+                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, camera, x, y, numbers, tools, place, motion)
                 EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), surface, frames.timestamp)
                 gl.show(surface)
                 drawn = true
             }
             if (!drawn) safely("closing the live view") { outputs.remove(output)?.let(gl::forget) }
+        }
+        val film = film
+        if (film != null && film.keep(frames.timestamp)) {
+            safely("filming a time-lapse") {
+                gl.use(film.window)
+                GLES20.glViewport(0, 0, film.width, film.height)
+                val (x, y) = sharpenStep(film.width, film.height)
+                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, camera, x, y, numbers, LiveTools(), film.place, motion)
+                EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), film.window, film.frames++ * 1_000_000_000L / 30)
+                gl.show(film.window)
+            }
         }
     }
 }

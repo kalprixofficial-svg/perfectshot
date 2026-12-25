@@ -68,6 +68,8 @@ class Readback(
     val optical: Int?,
     val electronic: Int?,
     val frameNs: Long?,
+    /** Time from the first row of the picture to the last. */
+    val sweepNs: Long?,
 )
 
 @OptIn(ExperimentalCamera2Interop::class)
@@ -103,6 +105,7 @@ fun Preview.Builder.watchResults(onResult: (Readback) -> Unit): Preview.Builder 
                         optical = result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE),
                         electronic = result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE),
                         frameNs = result.get(CaptureResult.SENSOR_FRAME_DURATION),
+                        sweepNs = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW),
                     ),
                 )
             }

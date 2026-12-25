@@ -57,6 +57,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import android.view.WindowManager
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -73,11 +75,14 @@ import com.kalprix.perfectshot.settings.Peaking
 import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
 import com.kalprix.perfectshot.settings.SettingsStore
+import com.kalprix.perfectshot.settings.VideoKind
 import com.kalprix.perfectshot.settings.WhiteBalance
 import com.kalprix.perfectshot.video.timeText
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val DIM_AFTER_MS = 20_000L
 
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
@@ -125,6 +130,22 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
     }
     BackHandler(enabled = panel != null) { panel = null }
 
+    // Long recordings rest the screen, which saves battery and heat.
+    var dimmed by remember { mutableStateOf(false) }
+    val mayDim = camera.recordedSeconds != null && camera.video.kind == VideoKind.LONG
+    LaunchedEffect(mayDim, dimmed, panel) {
+        if (!mayDim) dimmed = false
+        if (mayDim && !dimmed && panel == null) {
+            delay(DIM_AFTER_MS)
+            dimmed = true
+        }
+    }
+    DisposableEffect(dimmed) {
+        fun brightness(value: Float) = activity?.window?.run { attributes = attributes.apply { screenBrightness = value } }
+        if (dimmed) brightness(0.01f)
+        onDispose { if (dimmed) brightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) }
+    }
+
     val shape = if (camera.isVideo) PhotoShape.SIXTEEN_NINE else camera.settings.shape
     val ratio = shape.ratio
     val belowTopBar = shape == PhotoShape.FOUR_THREE || shape == PhotoShape.SQUARE
@@ -170,7 +191,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 Guides(camera.settings, { camera.tilt }, camera.turn)
             }
             camera.toolMask?.let { ToolLayer(it) }
-            SubjectOutline(camera.tracked)
+            if (camera.motionCrop == 1f) SubjectOutline(camera.tracked)
             if (camera.isPro && camera.settings.histogram) {
                 Histogram({ camera.histogram }, turn, Modifier.align(Alignment.TopStart).padding(10.dp))
             }
@@ -209,7 +230,9 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             ZoomRow(camera, turn)
             run {
                 val open: (Panel) -> Unit = { panel = if (panel == it) null else it }
-                if (camera.isPro) {
+                if (camera.handsOff) {
+                    SlowRow(camera, panel, turn, open)
+                } else if (camera.isPro) {
                     ProRow(camera, panel, turn, open)
                     CompositionLocalProvider(LocalQuickWidth provides if (camera.isVideo) 62.dp else 66.dp) {
                         ProToolsRow(camera, panel, turn, open)
@@ -220,7 +243,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 // Keeps its place while recording, so that no button jumps.
                 if (recording != null) {
                     Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-                        if (camera.isPro && panel != Panel.SOUND) SoundMeter({ camera.soundLevel }, Modifier.width(220.dp))
+                        if (camera.isPro && panel != Panel.SOUND && !camera.video.kind.silent) SoundMeter({ camera.soundLevel }, Modifier.width(220.dp))
                     }
                 } else {
                     ModeRow(camera) {
@@ -253,7 +276,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                                     }
                                 },
                             )
-                            recording == null && !camera.hasSoundPermission() && !silentVideoChosen -> askForSound = true
+                            recording == null && !camera.video.kind.silent && !camera.hasSoundPermission() && !silentVideoChosen -> askForSound = true
                             else -> camera.toggleRecording()
                         }
                     },
@@ -283,6 +306,18 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
         }
         camera.problem?.let { message ->
             ProblemCard(message, onRetry = camera::retry, Modifier.align(Alignment.Center).turned(camera.turn))
+        }
+        if (dimmed) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { dimmed = false }
+                    .semantics { contentDescription = "Screen dimmed, still recording. Tap to wake." },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Still recording\nTap to wake", color = Color.White.copy(alpha = 0.5f), textAlign = TextAlign.Center, modifier = Modifier.rotate(turn))
+            }
         }
         if (askForSound) {
             SoundCard(
@@ -324,11 +359,11 @@ private fun TopBar(
             RoundButton("Settings", size = 48.dp, onClick = onOpenSettings) {
                 Icon(painterResource(R.drawable.ic_settings), null, Modifier.rotate(turn), tint = Color.White)
             }
-            if (camera.isPro) ExposureMeter(camera.meter) else SceneLabel(
+            if (camera.isPro && !camera.handsOff) ExposureMeter(camera.meter) else SceneLabel(
                 text = if (camera.isVideo) {
-                    "Video · ${timeText(camera.videoSecondsLeft)} left"
+                    "${camera.video.kind.label.replace("Standard", "Video")} · ${timeText(camera.videoSecondsLeft)} left"
                 } else {
-                    sceneText(camera.tracked.scene, camera.photoMode, camera.isDark)
+                    sceneText(camera.tracked.scene, camera.photoMode, camera.isDark) + if (camera.tripod) " · Steady" else ""
                 },
                 onLongPress = onOpenReport,
             )
@@ -336,7 +371,7 @@ private fun TopBar(
             Spacer(Modifier.size(48.dp))
             val time = String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
             Text(
-                (if (camera.isPaused) "Paused " else "") + time + " · ${timeText(camera.videoSecondsLeft)} left",
+                (if (camera.isPaused) "Paused " else "") + time + (camera.filmedSeconds?.let { " → $it s of video" } ?: " · ${timeText(camera.videoSecondsLeft)} left"),
                 color = Color.White,
                 modifier = Modifier
                     .background(RecordRed, CircleShape)
@@ -355,6 +390,21 @@ private fun TopBar(
         } else {
             Spacer(Modifier.size(48.dp))
         }
+    }
+}
+
+/** Android lets apps set very little during slow motion, so only what works is shown. */
+@Composable
+private fun SlowRow(camera: CameraController, open: Panel?, turn: Float, onOpen: (Panel) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        QuickButton(
+            "Flash",
+            if (camera.torch) R.drawable.ic_flash_on else R.drawable.ic_flash_off,
+            if (camera.torch) "Torch" else "Off",
+            active = open == Panel.FLASH || camera.torch,
+            turn = turn,
+        ) { onOpen(Panel.FLASH) }
+        VideoButton(camera, open, turn, onOpen)
     }
 }
 
@@ -384,7 +434,7 @@ private fun ProToolsRow(camera: CameraController, open: Panel?, turn: Float, onO
         ) { onOpen(Panel.METER) }
         if (camera.isVideo) {
             VideoButton(camera, open, turn, onOpen)
-            SoundButton(camera, open, turn, onOpen)
+            if (!camera.video.kind.silent) SoundButton(camera, open, turn, onOpen)
         } else QuickButton(
             "Picture",
             R.drawable.ic_shape,

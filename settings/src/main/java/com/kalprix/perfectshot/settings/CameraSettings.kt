@@ -65,6 +65,8 @@ data class CameraSettings(
     val peaking: Peaking = Peaking.OFF,
     val video: VideoSettings = VideoSettings(),
     val sound: SoundSettings = SoundSettings(),
+    /** Waits a moment for a calmer hand when a photo needs a slow shutter. */
+    val antiShake: Boolean = true,
 )
 
 private val Context.store by preferencesDataStore("camera")
@@ -112,7 +114,11 @@ class SettingsStore(context: Context) {
                     codec = saved.choice(VIDEO_CODEC, normal.video.codec),
                     quality = saved.choice(VIDEO_QUALITY, normal.video.quality),
                     steady = saved.choice(VIDEO_STEADY, normal.video.steady),
+                    kind = saved.choice(VIDEO_KIND, normal.video.kind),
+                    horizon = saved[HORIZON] ?: normal.video.horizon,
+                    speed = saved[LAPSE_SPEED] ?: normal.video.speed,
                 ),
+                antiShake = saved[ANTI_SHAKE] ?: normal.antiShake,
                 sound = SoundSettings(
                     mic = saved.choice(MIC, normal.sound.mic),
                     shape = saved.choice(SOUND_SHAPE, normal.sound.shape),
@@ -163,6 +169,10 @@ class SettingsStore(context: Context) {
                 it[VIDEO_CODEC] = settings.video.codec.name
                 it[VIDEO_QUALITY] = settings.video.quality.name
                 it[VIDEO_STEADY] = settings.video.steady.name
+                it[VIDEO_KIND] = settings.video.kind.name
+                it[HORIZON] = settings.video.horizon
+                it[LAPSE_SPEED] = settings.video.speed
+                it[ANTI_SHAKE] = settings.antiShake
                 it[MIC] = settings.sound.mic.name
                 it[SOUND_SHAPE] = settings.sound.shape.name
                 it[WIND] = settings.sound.wind.name
@@ -213,6 +223,10 @@ class SettingsStore(context: Context) {
         private val VIDEO_CODEC = stringPreferencesKey("video_codec")
         private val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         private val VIDEO_STEADY = stringPreferencesKey("video_steady")
+        private val VIDEO_KIND = stringPreferencesKey("video_kind")
+        private val HORIZON = booleanPreferencesKey("horizon")
+        private val LAPSE_SPEED = intPreferencesKey("lapse_speed")
+        private val ANTI_SHAKE = booleanPreferencesKey("anti_shake")
         private val MIC = stringPreferencesKey("mic")
         private val SOUND_SHAPE = stringPreferencesKey("sound_shape")
         private val WIND = stringPreferencesKey("wind")

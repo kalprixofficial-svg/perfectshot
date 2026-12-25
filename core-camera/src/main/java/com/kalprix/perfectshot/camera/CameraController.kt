@@ -13,6 +13,8 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.camera.core.CameraInfo
+import android.util.Range
 import android.util.Rational
 import android.util.Size
 import android.view.OrientationEventListener
@@ -52,6 +54,14 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
+import com.kalprix.perfectshot.processing.SteadyPlan
+import com.kalprix.perfectshot.processing.Steadier
+import com.kalprix.perfectshot.settings.VideoKind
+import com.kalprix.perfectshot.video.LapseClock
+import com.kalprix.perfectshot.video.cinematicExposure
+import com.kalprix.perfectshot.video.filmingSeconds
+import com.kalprix.perfectshot.video.tripodExposure
+import androidx.camera.video.HighSpeedVideoSessionConfig
 import com.kalprix.perfectshot.capability.CameraCapabilities
 import com.kalprix.perfectshot.capability.CapabilityReader
 import com.kalprix.perfectshot.capability.PhotoSize
@@ -102,6 +112,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val TAG = "PerfectShot"
+private const val LEVEL_CROP = 1.65f
+private const val CALM_SPEED = 1.5
+private const val TRIPOD_LONGEST_NS = 1_000_000_000L
+private const val FILM_SHUTTER_NS = 1_000_000_000L / 48
 private const val MAX_PHOTOS_IN_PROGRESS = 3
 private const val SPECIAL_PHOTO_TIMEOUT_MS = 15_000L
 
@@ -207,15 +221,45 @@ class CameraController(
     var videoOffer by mutableStateOf(VideoOffer())
         private set
     /** The video that will really be recorded: what was chosen, fitted to this lens. */
-    val video: VideoSettings get() = videoOffer.fit(settings.video, byHand = isPro && shot.held)
+    val video: VideoSettings get() = videoOffer.fit(settings.video, byHand = byHand && shot.held)
+    private val kind: VideoKind get() = if (isVideo) settings.video.kind else VideoKind.STANDARD
+    private val cinematic: Boolean get() = kind == VideoKind.CINEMATIC
+    /** Whether the app, rather than the camera, sets the exposure. Cinematic does so in Simple Mode as well. */
+    private val byHand: Boolean get() = isPro || cinematic
+    /** Slow motion leaves everything to the camera: Android allows apps no fine control there. */
+    val handsOff: Boolean get() = kind.highSpeed
+    /** How much the app's own steadying trims off: 1 is nothing. */
+    var motionCrop by mutableFloatStateOf(1f)
+        private set
+    private val motion = MotionSensor(appContext)
+    private var steadier: Steadier? = null
+    private var steadierLens = 1f
+    /** True while the phone rests on something firm. */
+    var tripod by mutableStateOf(false)
+        private set
+    private var calmWatch: Job? = null
+    private var calmPhoto: Job? = null
+    private var filmClock: Job? = null
+    /** Length of the video that a time-lapse or slow motion has made so far. */
+    var filmedSeconds by mutableStateOf<Int?>(null)
+        private set
+
+    fun obstacle(kind: VideoKind): String? = videoOffer.obstacle(kind, looksWork)
+    val canLevel: Boolean get() = motion.works && looksWork && !kind.highSpeed
     val isPaused: Boolean get() = paused
     private var paused by mutableStateOf(false)
     /** Seconds of video that still fit in storage. */
     var videoSecondsLeft by mutableLongStateOf(0L)
         private set
     /** What is set by hand in Professional Mode. Kept while in Simple Mode, ready to return to. */
-    var shot by mutableStateOf(sessionShot)
-        private set
+    val shot: ManualShot
+        get() = if (!cinematic) {
+            ownShot
+        } else {
+            val base = if (isPro) ownShot else ManualShot()
+            base.copy(shutterNs = base.shutterNs ?: FILM_SHUTTER_NS)
+        }
+    private var ownShot by mutableStateOf(sessionShot)
     /** ISO and shutter in use at this moment, whoever chose them. */
     var liveExposure by mutableStateOf<Pair<Int, Long>?>(null)
         private set
@@ -298,6 +342,7 @@ class CameraController(
 
     private val zoomObserver = Observer<ZoomState> {
         zoom = it.zoomRatio * (extraLens?.ratio ?: 1f)
+        steadier?.focal = steadierLens.toDouble() * it.zoomRatio
         minZoom = it.minZoomRatio
         maxZoom = it.maxZoomRatio
     }
@@ -324,9 +369,32 @@ class CameraController(
             captureRotation = surfaceRotationFor(orientation)
             imageCapture?.targetRotation = captureRotation
             // Turning the phone during a recording must not turn the video.
-            if (!recorder.isRecording) videoCapture?.targetRotation = captureRotation
+            if (!recorder.isRecording) {
+                videoCapture?.targetRotation = captureRotation
+                steadier?.held = held
+            }
             val shown = 90 * (previewView.display?.rotation ?: 0)
             if (testTurn == null) turn = nextTurn(turn, (orientation + shown) % 360)
+        }
+    }
+
+    /** How far clockwise the phone is held, in quarter turns. */
+    private val held: Int get() = (360 - 90 * captureRotation) % 360
+
+    /** The sensors run for steadying video, and for noticing a calm hand or a tripod in photos. */
+    private fun watchMotion() {
+        val forPhotos = watching && !isVideo
+        motion.watch(watching && (steadier != null || forPhotos))
+        calmWatch?.cancel()
+        tripod = false
+        if (!forPhotos || !motion.works) return
+        calmWatch = owner.lifecycleScope.launch {
+            while (true) {
+                delay(400)
+                // Even a careful hand wanders by more than this in two seconds.
+                val spread = motion.log.spread(2_000_000_000L) ?: continue
+                tripod = spread < if (tripod) 0.35 else 0.12
+            }
         }
     }
 
@@ -415,6 +483,9 @@ class CameraController(
         updateMics()
         updateListening()
         updateLevel()
+        watchMotion()
+        // CameraX ends a recording by itself when the app is left; a time-lapse needs telling.
+        if (!on && kind.lapse && recorder.isRecording) recorder.stop()
         if (on) refreshLastPhoto()
         if (on && orientationListener.canDetectOrientation()) {
             orientationListener.enable()
@@ -467,6 +538,11 @@ class CameraController(
         watchPhone(false)
         desk.stopListening()
         meterJob?.cancel()
+        calmWatch?.cancel()
+        calmPhoto?.cancel()
+        filmClock?.cancel()
+        motion.watch(false)
+        LiveEffect.steady(null)
         redEyePhoto?.cancel()
         storageWatch?.cancel()
         checks.values.forEach(Job::cancel)
@@ -481,7 +557,7 @@ class CameraController(
 
     /** True while a photo or recording is under way that a camera change would ruin. */
     private val busy: Boolean
-        get() = exposing || specialPhoto?.isActive == true || redEyePhoto?.isActive == true || recorder.isRecording
+        get() = exposing || specialPhoto?.isActive == true || redEyePhoto?.isActive == true || calmPhoto?.isActive == true || recorder.isRecording
 
     fun flip() {
         if (!canFlip || busy) return
@@ -508,6 +584,7 @@ class CameraController(
         autoZoom = mode == CameraMode.PHOTO && !isPro && extraLens == null
         updateMics()
         updateListening()
+        watchMotion()
         // Usually the picture changes shape as well, which sets the camera up again by itself.
         boundSize = null
         previewView.postDelayed({ sizeChanged() }, 80)
@@ -664,7 +741,7 @@ class CameraController(
         manualEv = ev
         val active = camera ?: return
         if (ev == null) exposurePolicy.reset()
-        if (isPro && shot.anyManualExposure) return // The app's own metering uses it instead.
+        if (byHand && shot.anyManualExposure) return // The app's own metering uses it instead.
         applyExposure(active, ev ?: 0f)
         if (ev != null) {
             val wanted = active.cameraInfo.exposureState.exposureCompensationIndex
@@ -672,7 +749,7 @@ class CameraController(
         }
     }
 
-    fun offers(choice: WhiteBalance) = choice.label in lens?.whiteBalance.orEmpty()
+    fun offers(choice: WhiteBalance) = !handsOff && choice.label in lens?.whiteBalance.orEmpty()
 
     fun setWhiteBalance(choice: WhiteBalance) {
         if (!offers(choice)) return
@@ -683,8 +760,11 @@ class CameraController(
     }
 
     private fun remember(new: ManualShot) {
-        shot = new
-        sessionShot = new
+        if (cinematic && !isPro) return
+        // The film shutter belongs to the mode, not to the user's own settings.
+        val own = if (cinematic && new.shutterNs == FILM_SHUTTER_NS) new.copy(shutterNs = null) else new
+        ownShot = own
+        sessionShot = own
     }
 
     /** Switches between Simple and Professional. Hand-set values wait for the next visit. */
@@ -696,9 +776,9 @@ class CameraController(
     }
 
     /** Exposure compensation does nothing once both ISO and shutter are set by hand. */
-    val evWorks: Boolean get() = evRange.endInclusive > evRange.start && !(isPro && (shot.fullyManual || shot.exposureLock))
+    val evWorks: Boolean get() = evRange.endInclusive > evRange.start && !handsOff && !(byHand && (shot.fullyManual || shot.exposureLock))
 
-    val canSetExposure: Boolean get() = lens.let { it != null && it.manualSensor && it.iso != null && it.shutterNs != null }
+    val canSetExposure: Boolean get() = !handsOff && lens.let { it != null && it.manualSensor && it.iso != null && it.shutterNs != null }
 
     fun setIso(iso: Int?) = setExposure(shot.copy(iso = iso, exposureLock = false), "ISO")
 
@@ -769,7 +849,7 @@ class CameraController(
         aim()
     }
 
-    val canSetFocus: Boolean get() = lens?.manualFocus == true
+    val canSetFocus: Boolean get() = !handsOff && lens?.manualFocus == true
 
     fun offers(way: FocusWay): Boolean = when (way) {
         FocusWay.CONTINUOUS, FocusWay.SINGLE -> canLockFocus
@@ -804,7 +884,7 @@ class CameraController(
         confirm("Manual focus") { it.focusDistance?.let { got -> abs(got - shot.focus) <= closest * 0.08f } }
     }
 
-    val canSetKelvin: Boolean get() = lens.let { it != null && it.manualColour && it.colour != null }
+    val canSetKelvin: Boolean get() = !handsOff && lens.let { it != null && it.manualColour && it.colour != null }
 
     /** Sets the colour of the light by hand; null goes back to automatic or the chosen preset. */
     fun setKelvin(kelvin: Int?, tint: Int = shot.tint) {
@@ -825,13 +905,13 @@ class CameraController(
     }
 
     /** Sends every hand-set value to the camera. [stillShutter] uses the true shutter speed. */
-    private fun askCamera(stillShutter: Boolean = false) {
+    private fun askCamera(stillShutter: Boolean = false, still: Pair<Int, Long>? = null) {
         val active = camera ?: return
-        if (inSpecialMode) return
+        if (inSpecialMode || handsOff) return
         val preset = settings.whiteBalance.takeIf(::offers) ?: WhiteBalance.AUTO
-        if (!isPro) {
+        if (!byHand) {
             active.cameraControl.ask(
-                DirectRequest(whiteBalance = preset, fps = videoFps(), optical = videoOptical()),
+                DirectRequest(whiteBalance = preset, exposure = still, fps = videoFps(), optical = videoOptical()),
             )
             return
         }
@@ -858,13 +938,17 @@ class CameraController(
     }
 
     private fun videoFps(): Int? {
-        if (!isVideo) return null
+        if (!isVideo || handsOff) return null
         val plan = video
         val pace = videoOffer.pace(plan.size, plan.fps)
-        return plan.fps.takeIf { pace == Pace.STEADY || (isPro && shot.held) }
+        return plan.fps.takeIf { pace == Pace.STEADY || (byHand && shot.held) }
     }
 
-    private fun videoOptical(): Boolean? = if (isVideo && videoOffer.optical) video.steady.optical else null
+    private fun videoOptical(): Boolean? = when {
+        isVideo -> if (videoOffer.optical) video.steady.optical else null
+        lens?.opticalStabilisation == true && settings.antiShake -> true
+        else -> null
+    }
 
     private var colourTransform: ColorSpaceTransform? = null
 
@@ -907,7 +991,6 @@ class CameraController(
         )
 
     private fun showLook() {
-        if (!isPro) return
         // In video the file gets whatever is drawn here, so the tools go on a separate layer instead.
         LiveEffect.show(look, if (isVideo) LiveTools() else liveTools)
         if (!isVideo || !liveTools.any) toolMask = null
@@ -1041,10 +1124,13 @@ class CameraController(
     }
 
     /** The user tapped the picture: make whatever is there the subject. */
-    fun tap(x: Float, y: Float): Boolean {
+    fun tap(touchX: Float, touchY: Float): Boolean {
         val width = previewView.width.toFloat()
         val height = previewView.height.toFloat()
-        if (width <= 0 || height <= 0) return false
+        if (width <= 0 || height <= 0 || handsOff) return false
+        // Steadying shows only the middle of what the camera sees.
+        val x = width / 2 + (touchX - width / 2) / motionCrop
+        val y = height / 2 + (touchY - height / 2) / motionCrop
         val now = SystemClock.elapsedRealtime()
         if (isPro) {
             spot = x / width to y / height
@@ -1097,21 +1183,19 @@ class CameraController(
         val seen = tracker.update(frame.detections, now)
         tracked = seen
         histogram = frame.histogram
-        toolMask = frame.tools.takeIf { isVideo && isPro }
+        toolMask = frame.tools.takeIf { isVideo && isPro && motionCrop == 1f }
         isDark = darkSense.update(readback?.sceneBrightness, frame.light)
         // The maker's night and HDR modes ignore manual settings, so any of those rules them out.
-        val byHand = manualEv != null || focusLocked || torch || settings.whiteBalance != WhiteBalance.AUTO
+        val userChose = manualEv != null || focusLocked || torch || settings.whiteBalance != WhiteBalance.AUTO
         photoMode = choosePhotoMode(
             seen.scene, isDark, frame.light,
             flashForcedOn = settings.flash == FlashChoice.ON,
-            hasNight = hasNight && !byHand,
-            hasHdr = hasHdr && !byHand,
+            hasNight = hasNight && !userChose,
+            hasHdr = hasHdr && !userChose,
         )
 
-        if (isPro) {
-            photoMode = PhotoMode.NORMAL
-            measure(seen, frame.light, now)
-        }
+        if (isPro) photoMode = PhotoMode.NORMAL
+        if (byHand) measure(seen, frame.light, now)
         // In video the camera's own continuous focus is smoother than refocusing again and again.
         val follow = !isVideo && !focusLocked && (!isPro || shot.focusWay == FocusWay.CONTINUOUS)
         if (follow) when (val focus = focusPolicy.update(seen.box, now)) {
@@ -1121,7 +1205,7 @@ class CameraController(
             FocusPolicy.Action.None -> Unit
         }
 
-        if (manualEv == null && !isPro) {
+        if (manualEv == null && !byHand) {
             applyExposure(active, exposurePolicy.update(seen.scene, seen.box, frame.light, now))
         }
 
@@ -1143,7 +1227,12 @@ class CameraController(
             val shutterRange = shutterRange
             if (shot.halfManual && shutterRange != null && now - filledAt > 220) {
                 filledAt = now
-                val next = fillIn(shot, chosen, reading - (manualEv ?: 0f), isoRange, shutterRange)
+                val error = reading - (manualEv ?: 0f)
+                val next = if (cinematic && shot.iso == null && shot.shutterNs == FILM_SHUTTER_NS) {
+                    cinematicExposure(chosen, error, isoRange, shutterRange, 24)
+                } else {
+                    fillIn(shot, chosen, error, isoRange, shutterRange, if (tripod) TRIPOD_LONGEST_NS else PREVIEW_LONGEST_NS)
+                }
                 if (next != chosen) {
                     chosenExposure = next
                     askCamera()
@@ -1199,7 +1288,21 @@ class CameraController(
         } else if (mode != PhotoMode.NORMAL && photosInProgress == 0) {
             takeSpecialPhoto(mode, onShutter)
         } else {
-            takeNow(onShutter)
+            whenCalm { takeNow(onShutter) }
+        }
+    }
+
+    /** With a slow shutter, waits up to a third of a second for the hand to be stiller. */
+    private fun whenCalm(shoot: () -> Unit) {
+        val slow = (readback?.shutterNs ?: 0) > 12_000_000L
+        if (!settings.antiShake || !slow || tripod || !motion.works || motion.speed() < CALM_SPEED) return shoot()
+        calmPhoto = owner.lifecycleScope.launch {
+            val before = motion.speed()
+            val until = SystemClock.elapsedRealtime() + 350
+            while (motion.speed() > CALM_SPEED && SystemClock.elapsedRealtime() < until) delay(15)
+            Log.i(TAG, "Anti-shake: turning at $before, took it at ${motion.speed()} degrees a second")
+            calmPhoto = null
+            shoot()
         }
     }
 
@@ -1224,9 +1327,9 @@ class CameraController(
             recorder.stop()
             return
         }
-        syncSound()
+        if (!kind.silent) syncSound()
         val video = videoCapture
-        if (video == null) {
+        if (if (kind.lapse) camera == null else video == null) {
             notice = Notice("The camera is still starting")
             return
         }
@@ -1249,9 +1352,43 @@ class CameraController(
         desk.behindMs = 0
         desk.tooSlow = false
         effectsAdjustable = processing
-        recorder.start(
-            video,
-            onSeconds = { if (recorder.isRecording) recordedSeconds = it },
+        val finished = finished@{ saved: Uri? ->
+            filmClock?.cancel()
+            filmedSeconds = null
+            recordedSeconds = null
+            paused = false
+            effectsAdjustable = true
+            val behind = desk.behindMs
+            Log.i(TAG, "Recording done, processed: $processing, sound behind by $behind ms")
+            storageWatch?.cancel()
+            measureSpace()
+            if (saved != null) lastPhoto = saved
+            val anotherMic = microphones.pick(sound.mic) != micInUse
+            if (anotherMic) micsChanged() else updateListening()
+            val why = stopReason
+            stopReason = null
+            notice = when {
+                saved == null -> Notice("That video could not be saved", important = true)
+                processing && !kind.silent && behind > 1000 -> Notice(
+                    "Video saved, but your phone was too busy: the last ${(behind + 500) / 1000} seconds have no sound. Turn sound effects off to avoid this.",
+                    important = true,
+                )
+                desk.tooSlow -> Notice("Video saved. Your phone was too busy for the sound effects, so part of the sound is plain.", important = true)
+                why != null -> Notice("$why, so recording stopped. Your video is saved.", important = true)
+                else -> Notice("Video saved to gallery")
+            }
+        }
+        steadier?.reset()
+        if (kind.lapse) {
+            if (!startLapse(finished)) {
+                recordedSeconds = null
+                notice = Notice("This phone can't record a time-lapse at this size", important = true)
+                return
+            }
+        } else recorder.start(
+            checkNotNull(video),
+            withSound = !kind.silent,
+            onSeconds = { if (recorder.isRecording && !kind.highSpeed) recordedSeconds = it },
             onLevel = { loud ->
                 if (!processing && isPro && recorder.isRecording) {
                     val level = loud.toFloat()
@@ -1259,33 +1396,11 @@ class CameraController(
                 }
             },
             onPaused = { paused = it },
-            onFinished = { saved ->
-                recordedSeconds = null
-                paused = false
-                effectsAdjustable = true
-                val behind = desk.behindMs
-                Log.i(TAG, "Recording done, processed: $processing, sound behind by $behind ms")
-                storageWatch?.cancel()
-                measureSpace()
-                if (saved != null) lastPhoto = saved
-                val anotherMic = microphones.pick(sound.mic) != micInUse
-                if (anotherMic) micsChanged() else updateListening()
-                val why = stopReason
-                stopReason = null
-                notice = when {
-                    saved == null -> Notice("That video could not be saved", important = true)
-                    processing && behind > 1000 -> Notice(
-                        "Video saved, but your phone was too busy: the last ${(behind + 500) / 1000} seconds have no sound. Turn sound effects off to avoid this.",
-                        important = true,
-                    )
-                    desk.tooSlow -> Notice("Video saved. Your phone was too busy for the sound effects, so part of the sound is plain.", important = true)
-                    why != null -> Notice("$why, so recording stopped. Your video is saved.", important = true)
-                    else -> Notice("Video saved to gallery")
-                }
-            },
+            onFinished = finished,
         )
+        if (kind.highSpeed) countFilming { it * this.video.fps / 30 }
         updateListening()
-        checkMic()
+        if (!kind.silent) checkMic()
         storageWatch = owner.lifecycleScope.launch {
             var reason: String? = null
             while (reason == null) {
@@ -1300,6 +1415,44 @@ class CameraController(
             stopReason = reason
             recorder.stop()
         }
+    }
+
+    /** Counts real time while filming, for modes whose video has its own idea of time. */
+    private fun countFilming(filmed: (Int) -> Int) {
+        filmClock?.cancel()
+        filmClock = owner.lifecycleScope.launch {
+            var ms = 0L
+            var last = SystemClock.elapsedRealtime()
+            while (recorder.isRecording) {
+                delay(200)
+                val now = SystemClock.elapsedRealtime()
+                if (!paused) ms += now - last
+                last = now
+                recordedSeconds = (ms / 1000).toInt()
+                filmedSeconds = filmed((ms / 1000).toInt())
+            }
+        }
+    }
+
+    private fun startLapse(finished: (Uri?) -> Unit): Boolean {
+        val plan = video
+        val short = plan.size.height
+        val long = short * 16 / 9
+        // The live view of a front camera is a mirror, so turning it back changes its direction as well.
+        val turn = if (isFront) (360 - held) % 360 else held
+        val surface = recorder.startLapse(short, long, bitRate(plan), turn, onStop = {
+            LiveEffect.stopFilming { mainExecutor.execute { recorder.finishLapse(finished) } }
+        }) ?: return false
+        val clock = LapseClock(plan.speed)
+        var last = 0L
+        var skipped = 0L
+        LiveEffect.film(surface, short, long, mirrored = isFront) { ns ->
+            if (paused && last > 0) skipped += ns - last
+            last = ns
+            !paused && clock.take(ns - skipped)
+        }
+        countFilming { clock.taken / 30 }
+        return true
     }
 
     /** Android has the last word on which microphone is used, so this looks at what it chose. */
@@ -1317,11 +1470,11 @@ class CameraController(
     }
 
     fun togglePause() {
-        if (paused) recorder.resume() else recorder.pause()
+        if (kind.lapse) paused = !paused else if (paused) recorder.resume() else recorder.pause()
     }
 
     private fun measureSpace() {
-        videoSecondsLeft = secondsLeft(PhotoStore.freeBytes(), VIDEO_STOP_BYTES, bitRate(video))
+        videoSecondsLeft = filmingSeconds(video, secondsLeft(PhotoStore.freeBytes(), VIDEO_STOP_BYTES, bitRate(video)))
     }
 
     private fun batteryIsEmpty(): Boolean {
@@ -1369,13 +1522,25 @@ class CameraController(
         prepareLight()
         Log.i(TAG, "Taking photo: flash mode ${capture.flashMode}")
         photosInProgress++
-        val slow = chosenExposure?.takeIf { isPro && shot.held && it.second > PREVIEW_LONGEST_NS }
+        val back = readback
+        val range = lens?.iso
+        val longest = lens?.shutterNs?.last
+        val rested = if (
+            !isPro && tripod && isDark && canSetExposure && !torch && capture.flashMode == ImageCapture.FLASH_MODE_OFF &&
+            back?.iso != null && back.shutterNs != null && range != null && longest != null
+        ) {
+            tripodExposure(back.iso, back.shutterNs, range, longest)
+        } else {
+            null
+        }
+        if (rested != null) Log.i(TAG, "On a tripod: $rested instead of ${back?.iso} ${back?.shutterNs}")
+        val slow = rested ?: chosenExposure?.takeIf { isPro && shot.held && it.second > PREVIEW_LONGEST_NS }
         if (slow != null) {
             exposing = true
             val seconds = slow.second / 1e9
             // The camera starts a fresh exposure, so the wait can be about twice the shutter time.
             if (seconds >= 1) notice = Notice("Keep still, up to ${(seconds * 2 + 1).roundToInt()} seconds")
-            askCamera(stillShutter = true)
+            askCamera(stillShutter = true, still = rested)
         }
         val format = format
         val look = look
@@ -1449,7 +1614,7 @@ class CameraController(
         }
     }
 
-    private enum class Setup { FULL, NO_ANALYSIS, BASIC, VIDEO_FULL, VIDEO, VIDEO_PLAIN }
+    private enum class Setup { FULL, NO_ANALYSIS, BASIC, VIDEO_FULL, VIDEO_EFFECT, VIDEO, VIDEO_PLAIN, SLOW, LAPSE_FULL, LAPSE }
 
     private fun bind() {
         val cameras = provider ?: return
@@ -1457,13 +1622,69 @@ class CameraController(
         // The best setup first, then simpler ones for phones that reject it.
         boundSize = Size(previewView.width, previewView.height)
         val bound = if (isVideo) {
-            val setups = if (isPro) listOf(Setup.VIDEO_FULL, Setup.VIDEO) else listOf(Setup.VIDEO)
-            setups.any { tryBind(cameras, it) } || plainVideo { tryBind(cameras, Setup.VIDEO_PLAIN) }
+            readOffer(cameras.getCameraInfo(selector()))
+            leaveImpossibleKind()
+            val wanted = videoSetups()
+            val done = wanted.any { tryBind(cameras, it) }
+            val standard = done || (settings.video.kind != VideoKind.STANDARD && run {
+                notice = Notice("This phone refused ${settings.video.kind.label}, so it's on Standard", important = true)
+                settings = settings.copy(video = settings.video.copy(kind = VideoKind.STANDARD))
+                videoSetups().any { tryBind(cameras, it) }
+            })
+            standard || plainVideo { tryBind(cameras, Setup.VIDEO_PLAIN) }
         } else {
             val setups = listOf(Setup.FULL, Setup.NO_ANALYSIS, Setup.BASIC)
             setups.any { tryBind(cameras, it) } || dropRaw { setups.any { tryBind(cameras, it) } }
         }
         if (!bound) problem = "This camera could not be opened."
+    }
+
+    /** The best way first, for what the chosen mode needs. */
+    private fun videoSetups(): List<Setup> {
+        val plan = video
+        val own = plan.kind.moving || plan.horizon
+        return when {
+            plan.kind.highSpeed -> listOf(Setup.SLOW)
+            plan.kind.lapse -> if (isPro) listOf(Setup.LAPSE_FULL, Setup.LAPSE) else listOf(Setup.LAPSE)
+            plan.kind == VideoKind.CINEMATIC -> listOf(Setup.VIDEO_FULL)
+            // Long recordings skip scene analysis to stay cool, unless the exposure depends on it.
+            plan.kind == VideoKind.LONG && !(isPro && shot.halfManual) ->
+                if (isPro || own) listOf(Setup.VIDEO_EFFECT, Setup.VIDEO) else listOf(Setup.VIDEO)
+            isPro -> listOf(Setup.VIDEO_FULL, Setup.VIDEO_EFFECT, Setup.VIDEO)
+            own -> listOf(Setup.VIDEO_EFFECT)
+            else -> listOf(Setup.VIDEO)
+        }
+    }
+
+    private fun readOffer(info: CameraInfo) {
+        lens = allLenses.firstOrNull { it.id == info.cameraId() }
+        val (sizes, electronic) = recorder.abilities(info)
+        val slowSizes = recorder.highSpeedSizes(info)
+        videoOffer = lens.let { lens ->
+            fun size(height: Int) = VideoSize.entries.firstOrNull { it.height == height }
+            VideoOffer(
+                fastest = VideoSize.entries.mapNotNull { size ->
+                    lens?.videos?.filter { !it.highSpeed && it.height == size.height }?.maxOfOrNull { it.fps }?.let { size to it }
+                }.toMap(),
+                ranges = lens?.paces.orEmpty(),
+                sizes = sizes,
+                manual = lens?.manualSensor == true,
+                optical = lens?.opticalStabilisation == true,
+                electronic = electronic,
+                slow = lens?.videos.orEmpty().filter { it.highSpeed }
+                    .mapNotNull { mode -> size(mode.height)?.takeIf { it in slowSizes }?.let { it to mode.fps } },
+                motionSensors = motion.works,
+            )
+        }
+        Log.i(TAG, "Slow motion: camera ${lens?.videos.orEmpty().filter { it.highSpeed }}, recorder $slowSizes")
+    }
+
+    /** Switching lens can take away what a mode needs. */
+    private fun leaveImpossibleKind() {
+        val chosen = settings.video.kind
+        val why = obstacle(chosen) ?: return
+        notice = Notice("${chosen.label} is off: $why", important = true)
+        settings = settings.copy(video = settings.video.copy(kind = VideoKind.STANDARD))
     }
 
     /** If the phone refuses the chosen video, goes back to the ordinary kind and says so. */
@@ -1485,15 +1706,21 @@ class CameraController(
 
     private fun tryBind(cameras: ProcessCameraProvider, setup: Setup): Boolean = attempt("$setup") {
         clearCamera(cameras)
-        if (setup in setOf(Setup.VIDEO, Setup.VIDEO_FULL, Setup.VIDEO_PLAIN)) {
-            bindVideo(cameras, look = setup == Setup.VIDEO_FULL, plain = setup == Setup.VIDEO_PLAIN)
-            return@attempt
+        when (setup) {
+            Setup.VIDEO_FULL -> return@attempt bindVideo(cameras, looking = true, effect = true, plain = false)
+            Setup.VIDEO_EFFECT -> return@attempt bindVideo(cameras, looking = false, effect = true, plain = false)
+            Setup.VIDEO -> return@attempt bindVideo(cameras, looking = false, effect = false, plain = false)
+            Setup.VIDEO_PLAIN -> return@attempt bindVideo(cameras, looking = false, effect = false, plain = true)
+            Setup.SLOW -> return@attempt bindSlow(cameras)
+            Setup.LAPSE_FULL -> return@attempt bindLapse(cameras, look = true)
+            Setup.LAPSE -> return@attempt bindLapse(cameras, look = false)
+            else -> Unit
         }
         val info = cameras.getCameraInfo(selector())
         lens = allLenses.firstOrNull { it.id == info.cameraId() }
         offersRaw = ImageCapture.OUTPUT_FORMAT_RAW in
             ImageCapture.getImageCaptureCapabilities(info).supportedOutputFormats
-        val previewBuilder = Preview.Builder().watchResults { readback = it }
+        val previewBuilder = Preview.Builder().watchResults(::onResult)
         val captureBuilder = ImageCapture.Builder()
             .setTargetRotation(captureRotation)
         check(setup != Setup.BASIC || format == PhotoFormat.JPEG || format == PhotoFormat.HEIC) { "The simplest setup has no RAW" }
@@ -1564,7 +1791,7 @@ class CameraController(
             gapMs = { heat.analysisGapMs },
             detectGapMs = { if (isVideo) 500 else 0 },
             wantHistogram = { settings.histogram && settings.pro },
-            wantTools = { liveTools.takeIf { isVideo && isPro && it.any } },
+            wantTools = { liveTools.takeIf { isVideo && isPro && it.any && motionCrop == 1f } },
             uprightTurn = { active.cameraInfo.getSensorRotationDegrees(captureRotation) },
             onFrame = { frame ->
                 mainExecutor.execute { if (analysis === looking) onFrame(frame) }
@@ -1581,48 +1808,109 @@ class CameraController(
         return SoundPlan(microphones.source(micInUse), sound.shape, stereo = isPro, desk = desk.takeIf { processing })
     }
 
-    /** With [look], recordings get the colour look, and the picture is measured for the meter. */
-    private fun bindVideo(cameras: ProcessCameraProvider, look: Boolean, plain: Boolean) {
-        val info = cameras.getCameraInfo(selector())
-        lens = allLenses.firstOrNull { it.id == info.cameraId() }
-        val (sizes, electronic) = recorder.abilities(info)
-        videoOffer = lens.let { lens ->
-            VideoOffer(
-                fastest = VideoSize.entries.mapNotNull { size ->
-                    lens?.videos?.filter { !it.highSpeed && it.height == size.height }?.maxOfOrNull { it.fps }?.let { size to it }
-                }.toMap(),
-                ranges = lens?.paces.orEmpty(),
-                sizes = sizes,
-                manual = lens?.manualSensor == true,
-                optical = lens?.opticalStabilisation == true,
-                electronic = electronic,
-            )
+    /** Prepares the app's own steadying, if this video wants it. */
+    private fun setUpSteadying(plan: VideoSettings) {
+        val steady = when {
+            plan.kind == VideoKind.ACTION -> SteadyPlan(smooth = 0.6, level = plan.horizon, crop = if (plan.horizon) LEVEL_CROP else 1.4f)
+            plan.kind == VideoKind.HYPERLAPSE ->
+                SteadyPlan(smooth = (plan.speed * 0.35).coerceIn(2.0, 20.0), level = plan.horizon, crop = if (plan.horizon) LEVEL_CROP else 1.4f)
+            plan.horizon -> SteadyPlan(smooth = null, level = true, crop = LEVEL_CROP)
+            else -> null
         }
+        val lens = lens
+        steadier = steady?.let { Steadier(it, motion.log, isFront) }?.also {
+            steadierLens = if (lens?.focalMm != null && lens.sensorMm != null) lens.focalMm / lens.sensorMm.first else 0.75f
+            it.focal = steadierLens.toDouble()
+            it.held = held
+        }
+        motionCrop = steady?.crop ?: 1f
+        LiveEffect.steady(steadier)
+        watchMotion()
+        Log.i(TAG, "Steadying: $steady, lens $steadierLens, held $held")
+    }
+
+    private fun widePreview(): Preview = Preview.Builder()
+        .setResolutionSelector(
+            ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                .setResolutionStrategy(
+                    ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                )
+                .build(),
+        )
+        .watchResults(::onResult)
+        .build()
+
+    private fun onResult(new: Readback) {
+        readback = new
+        // Movement counts in the middle of the exposure, halfway down the picture.
+        steadier?.middleNs = ((new.shutterNs ?: 0) + (new.sweepNs ?: 15_000_000L)) / 2
+    }
+
+    /** Time-lapses take their frames from the live view, so nothing is recorded here yet. */
+    private fun bindLapse(cameras: ProcessCameraProvider, look: Boolean) {
+        val preview = widePreview()
+        preview.setSurfaceProvider(previewView.surfaceProvider)
+        val useCases = UseCaseGroup.Builder().addUseCase(preview)
+        val looking = if (look) buildAnalysis(wide = true) else null
+        looking?.let(useCases::addUseCase)
+        setUpSteadying(video)
+        showLook()
+        useCases.addEffect(newEffect(video = false))
+        val active = cameras.bindToLifecycle(owner, selector(), useCases.build())
+        if (looking != null) startLooking(active, looking)
+        useCamera(active, null)
+        measureSpace()
+    }
+
+    /** Slow motion films with the camera's own fast frames and saves them at 30 a second. */
+    private fun bindSlow(cameras: ProcessCameraProvider) {
+        val plan = video
+        val preview = Preview.Builder().watchResults(::onResult).build()
+        preview.setSurfaceProvider(previewView.surfaceProvider)
+        val capture = recorder.newSlowUseCase(plan)
+        capture.targetRotation = captureRotation
+        val pace = Range(plan.fps, plan.fps)
+        val able = cameras.getCameraInfo(selector()).getSupportedFrameRateRanges(HighSpeedVideoSessionConfig(capture, preview))
+        Log.i(TAG, "Slow motion at ${plan.size.label}: wanted $pace, offered $able")
+        require(pace in able) { "Not offered: $pace" }
+        val active = cameras.bindToLifecycle(
+            owner, selector(), HighSpeedVideoSessionConfig(capture, preview, pace, isSlowMotionEnabled = true),
+        )
+        videoCapture = capture
+        useCamera(active, null)
+        measureSpace()
+        confirm("${plan.fps} FPS", afterMs = 2000) { back ->
+            back.frameNs?.let { ns -> abs(1e9 / ns - plan.fps) < plan.fps * 0.05 }
+        }
+    }
+
+    /**
+     * With [effect], recordings get the colour look and the app's steadying. With [looking], the
+     * picture is also measured for the meter.
+     */
+    private fun bindVideo(cameras: ProcessCameraProvider, looking: Boolean, effect: Boolean, plain: Boolean) {
         val plan = video
         val holds = !plain && videoOffer.pace(plan.size, plan.fps) == Pace.STEADY
         Log.i(TAG, "Video plan: $plan, holds rate: $holds, offer: $videoOffer")
 
-        val preview = Preview.Builder()
-            .setResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-                    .build(),
-            )
-            .watchResults { readback = it }
-            .build()
+        val preview = widePreview()
         preview.setSurfaceProvider(previewView.surfaceProvider)
         val capture = recorder.newUseCase(plan, holds, soundPlan())
         capture.targetRotation = captureRotation
         val useCases = UseCaseGroup.Builder().addUseCase(preview).addUseCase(capture)
-        val looking = if (look) buildAnalysis(wide = true) else null
-        looking?.let(useCases::addUseCase)
-        if (look && looksWork) {
+        val analysis = if (looking) buildAnalysis(wide = true) else null
+        analysis?.let(useCases::addUseCase)
+        val own = plan.kind.moving || plan.horizon
+        require(!own || (effect && looksWork)) { "Steadying needs the live effect" }
+        if (effect && looksWork) {
+            setUpSteadying(plan)
             showLook()
             useCases.addEffect(newEffect(video = true))
         }
         val active = cameras.bindToLifecycle(owner, selector(), useCases.build())
         videoCapture = capture
-        if (looking != null) startLooking(active, looking)
+        if (analysis != null) startLooking(active, analysis)
         useCamera(active, null)
         measureSpace()
         if (plan.steady.optical) {
@@ -1720,7 +2008,7 @@ class CameraController(
         if (analysis == null || !isVideo) toolMask = null
         meter = null
         restoreManualValues()
-        if (!(isPro && shot.anyManualExposure)) manualEv?.let { applyExposure(active, it) }
+        if (!handsOff && !(byHand && shot.anyManualExposure)) manualEv?.let { applyExposure(active, it) }
         showLiveValues()
         problem = null
         zoomSource = active.cameraInfo.zoomState.also { it.observe(owner, zoomObserver) }
@@ -1737,7 +2025,7 @@ class CameraController(
     private fun restoreManualValues() {
         val isoRange = lens?.iso
         val shutterRange = shutterRange
-        if (isPro) {
+        if (byHand) {
             // A lock belongs to the moment it was made, so it does not survive a restart.
             var fitted = shot.copy(exposureLock = false)
             if (!canSetExposure || isoRange == null || shutterRange == null) {
@@ -1775,6 +2063,10 @@ class CameraController(
         inSpecialMode = false
         exposing = false
         colourTransform = null
+        steadier = null
+        motionCrop = 1f
+        LiveEffect.steady(null)
+        watchMotion()
         liveValues?.cancel()
         focusLocked = false
         focusPolicy.reset()

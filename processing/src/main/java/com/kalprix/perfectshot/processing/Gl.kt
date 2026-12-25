@@ -6,6 +6,7 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES20
+import android.opengl.Matrix
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -128,14 +129,25 @@ internal class LookProgram(private val live: Boolean) {
     private val uMore = at("uMore")
     private val uTools = at("uTools")
     private val uSource = at("uSource")
+    private val uPlace = at("uPlace")
+    private val uMotion = at("uMotion")
 
     /** [stepX] and [stepY] are how far apart sharpening looks, in picture coordinates. */
-    fun draw(target: Int, texture: Int, matrix: FloatArray, stepX: Float, stepY: Float, n: LookNumbers, tools: LiveTools?) {
+    /**
+     * [place] takes the finished picture to the upright one, [motion] steadies it there, and [matrix]
+     * takes that to where the camera stored it.
+     */
+    fun draw(
+        target: Int, texture: Int, matrix: FloatArray, stepX: Float, stepY: Float, n: LookNumbers, tools: LiveTools?,
+        place: FloatArray = AS_IT_IS, motion: FloatArray = Steadier.STILL,
+    ) {
         GLES20.glUseProgram(id)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(target, texture)
         GLES20.glUniform1i(uSource, 0)
         GLES20.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0)
+        GLES20.glUniformMatrix4fv(uPlace, 1, false, place, 0)
+        GLES20.glUniformMatrix3fv(uMotion, 1, false, motion, 0)
         GLES20.glUniform2f(uStep, stepX, stepY)
         GLES20.glUniform3f(uGain, n.red, n.green, n.blue)
         GLES20.glUniform4f(uTone, n.contrast, n.saturation, n.highlights, n.shadows)
@@ -150,6 +162,8 @@ internal class LookProgram(private val live: Boolean) {
     }
 
     private companion object {
+        val AS_IT_IS = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+
         const val VERTEX = """
 attribute vec2 aCorner;
 uniform mat4 uMatrix;
@@ -164,11 +178,15 @@ void main() {
 precision highp float;
 varying vec2 vAt;
 uniform mat4 uMatrix;
+uniform mat4 uPlace;
+uniform mat3 uMotion;
 uniform vec2 uStep;
 uniform ${if (live) "samplerExternalOES" else "sampler2D"} uSource;
 $LOOK_SHADER
 vec3 pick(vec2 at) {
-    return texture2D(uSource, (uMatrix * vec4(clamp(at, 0.0, 1.0), 0.0, 1.0)).xy).rgb;
+    vec3 there = uMotion * vec3((uPlace * vec4(clamp(at, 0.0, 1.0), 0.0, 1.0)).xy, 1.0);
+    vec2 found = clamp(there.xy / there.z, 0.0, 1.0);
+    return texture2D(uSource, (uMatrix * vec4(found, 0.0, 1.0)).xy).rgb;
 }
 """ + (if (live) TOOLS else "") + """
 void main() {
