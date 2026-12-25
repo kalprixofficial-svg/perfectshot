@@ -260,6 +260,8 @@ class CameraController(
             base.copy(shutterNs = base.shutterNs ?: FILM_SHUTTER_NS)
         }
     private var ownShot by mutableStateOf(sessionShot)
+    /** False in Cinematic while the app looks after the film shutter. */
+    val shutterByHand: Boolean get() = isPro && ownShot.shutterNs != null
     /** ISO and shutter in use at this moment, whoever chose them. */
     var liveExposure by mutableStateOf<Pair<Int, Long>?>(null)
         private set
@@ -1829,13 +1831,18 @@ class CameraController(
         Log.i(TAG, "Steadying: $steady, lens $steadierLens, held $held")
     }
 
-    private fun widePreview(): Preview = Preview.Builder()
+    /** Only a time-lapse is made from the live view itself, so only that needs it [large]. */
+    private fun widePreview(large: Boolean): Preview = Preview.Builder()
         .setResolutionSelector(
             ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-                .setResolutionStrategy(
-                    ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
-                )
+                .apply {
+                    if (large) {
+                        setResolutionStrategy(
+                            ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                        )
+                    }
+                }
                 .build(),
         )
         .watchResults(::onResult)
@@ -1849,7 +1856,7 @@ class CameraController(
 
     /** Time-lapses take their frames from the live view, so nothing is recorded here yet. */
     private fun bindLapse(cameras: ProcessCameraProvider, look: Boolean) {
-        val preview = widePreview()
+        val preview = widePreview(large = true)
         preview.setSurfaceProvider(previewView.surfaceProvider)
         val useCases = UseCaseGroup.Builder().addUseCase(preview)
         val looking = if (look) buildAnalysis(wide = true) else null
@@ -1894,7 +1901,7 @@ class CameraController(
         val holds = !plain && videoOffer.pace(plan.size, plan.fps) == Pace.STEADY
         Log.i(TAG, "Video plan: $plan, holds rate: $holds, offer: $videoOffer")
 
-        val preview = widePreview()
+        val preview = widePreview(large = false)
         preview.setSurfaceProvider(previewView.surfaceProvider)
         val capture = recorder.newUseCase(plan, holds, soundPlan())
         capture.targetRotation = captureRotation

@@ -27,7 +27,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | B1 | Simple Mode | Working |  |
-| B2 | Professional Mode | Partly working | All photo, video and sound controls; special video modes come next |
+| B2 | Professional Mode | Working | Photo, video and sound controls |
 | B3 | One-tap switching | Working | Hand-set values wait for the next visit |
 
 ## C. Photo modes
@@ -121,14 +121,14 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | I1 | Resolutions | Working | 720p, 1080p and 4K rear; 720p and 1080p front; 2K and 8K not offered. 4K could not be tried on the virtual phone |
-| I2 | Frame rates | Partly working | 30, plus 24 and 25 where the camera can hold them; 50, 60 and 120 not offered; slow motion (240 and 480) comes in 3C |
+| I2 | Frame rates | Partly working | 30, plus 24 and 25 where the camera can hold them; 50, 60 and 120 not offered; 240 and 480 only as slow motion, which needs a check on the real phone |
 | I3 | Valid combinations only | Working | Greyed out with the reason, for each lens |
 | I4 | Manual video controls | Working | Also while recording |
 | I5 | Bitrate and codec | Partly working | H.264 checked in saved files, with three quality levels; HEVC needs a check on the real phone; no AV1 encoder |
 | I6 | HDR video | Unsupported on my phone | Needs Android 13 or later |
 | I7 | Log recording | Not started | Not expected on this phone |
 | I8 | Flat profile | Working (software) | The Flat colour profile, in the recording too; not called Log |
-| I9 | Video modes | Not started |  |
+| I9 | Video modes | Partly working | All eight modes. Slow motion and Super slow need a check on the real phone; generated frames are not used. Cinematic background blur comes in stage 6 with portraits |
 | I10 | Pause, timer, safe saving | Working | Pause, timer, time left, and safe saving when storage, battery or heat is critical |
 
 ## J. Stabilisation
@@ -138,10 +138,10 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | J1 | Optical | Partly working | Built, rear only; needs a check on the real phone |
 | J2 | Electronic | Partly working | Built, both cameras; needs a check on the real phone |
 | J3 | Hybrid | Partly working | Built, rear only; needs a check on the real phone |
-| J4 | Action | Not started |  |
-| J5 | Horizon lock | Not started |  |
-| J6 | Photo anti-shake | Not started |  |
-| J7 | Tripod detection | Not started |  |
+| J4 | Action | Working (software) | Action mode, up to 1080p. More than halved a real sway of the virtual phone; trims the edges |
+| J5 | Horizon lock | Working (software) | Horizon lock, up to about 25 degrees; trims the edges a lot |
+| J6 | Photo anti-shake | Partly working | Waits up to a third of a second for a calmer hand in dim light, and asks for optical stabilisation; needs a check on the real phone |
+| J7 | Tripod detection | Partly working | A resting phone is noticed. The longer exposure in the dark needs a check on the real phone |
 
 ## K. Audio
 
@@ -229,7 +229,7 @@ Stage 2 was built in two parts, both finished. 2A: Professional Mode, exposure, 
 
 ## Stage 3 split
 
-3A: sizes, frame rates, codec, quality, stabilisation, manual controls, looks and pause in video. 3B: audio (K). 3C: special video modes, action, horizon lock and tripod detection (I9, J4-J7).
+3A: sizes, frame rates, codec, quality, stabilisation, manual controls, looks and pause in video. 3B: audio (K). 3C: special video modes, action, horizon lock, anti-shake photos and tripod detection (I9, J4-J7).
 
 Sound effects (K1, K4-K7, gain) were accurate in saved files, but on the slow virtual phone they could lose the last few seconds of sound; the app then says so. Whether my phone keeps up needs a check. With every effect off, sound takes the ordinary path and is complete.
 

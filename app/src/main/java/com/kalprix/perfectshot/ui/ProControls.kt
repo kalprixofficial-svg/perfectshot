@@ -52,7 +52,7 @@ fun ProRow(camera: CameraController, open: Panel?, turn: Float, onOpen: (Panel) 
     val live = camera.liveExposure
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ProCell("ISO", live?.first?.toString() ?: "–", shot.iso != null, open == Panel.ISO, turn) { onOpen(Panel.ISO) }
-        ProCell("S", live?.second?.let(::shortShutter) ?: "–", shot.shutterNs != null, open == Panel.SHUTTER, turn, "Shutter") { onOpen(Panel.SHUTTER) }
+        ProCell("S", live?.second?.let(::shortShutter) ?: "–", camera.shutterByHand, open == Panel.SHUTTER, turn, "Shutter") { onOpen(Panel.SHUTTER) }
         ProCell("EV", if (camera.evWorks) evText(camera.manualEv ?: 0f) else "–", camera.manualEv != null && camera.evWorks, open == Panel.EXPOSURE, turn) { onOpen(Panel.EXPOSURE) }
         ProCell(
             "F",
@@ -173,7 +173,7 @@ fun ShutterPanel(camera: CameraController) {
             slow -> "Rest the phone on something. The live view shows an estimate."
             else -> "Fast freezes movement; slow lets in more light"
         },
-        auto = camera.shot.shutterNs == null,
+        auto = !camera.shutterByHand,
         enabled = able,
     ) { camera.setShutter(null) }
     Dial("Shutter", stops.map(::shutterText), stops.nearestIndex(now), able) { camera.setShutter(stops[it]) }

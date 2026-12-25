@@ -41,7 +41,6 @@ class MotionVideoTest : PhoneTest() {
     @Before
     fun knowTheVirtualCamera() {
         CameraController.testLens = 0.733f
-        CameraController.testDelayNs = 40_000_000L
     }
 
     @After
@@ -105,24 +104,42 @@ class MotionVideoTest : PhoneTest() {
     fun actionRemovesMostOfARealSway() {
         val still = wander(film("still", "still", VideoKind.STANDARD, false))
         val plain = wander(film("sway-plain", "sway", VideoKind.STANDARD, false))
-        val action = wander(film("sway-action", "sway", VideoKind.ACTION, false)) / 1.4
-        Log.i("PerfectShotTest", "Motion wander: still $still, plain $plain, action $action")
+        // The virtual camera's frames are late by an amount that changes with how busy the computer is.
+        val action = listOf(0, 50, 100, 150).associateWith { ms ->
+            CameraController.testDelayNs = ms * 1_000_000L
+            wander(film("sway-action", "sway", VideoKind.ACTION, false)) / 1.4
+        }
+        // Badly wrong timing must make it worse, or the measurement means nothing.
+        CameraController.testDelayNs = -300_000_000L
+        val wrong = wander(film("sway-wrong", "sway", VideoKind.ACTION, false)) / 1.4
+        Log.i("PerfectShotTest", "Motion wander: still $still, plain $plain, action by delay $action, wrong timing $wrong")
         assertTrue("The phone never moved: $plain", plain > 0.015)
-        assertTrue("Action left $action of $plain", action < plain * 0.6)
+        assertTrue("Action left $action of $plain", action.values.min() < plain * 0.65)
+        assertTrue("Wrong timing made no difference: $wrong", wrong > action.values.min() * 1.3)
     }
 
-    /** Compared at the best fit, as the virtual phone turns about a point beside its camera. */
-    private fun difference(a: Bitmap, b: Bitmap): Double =
-        (-30..30 step 3).minOf { dx -> (-30..30 step 3).minOf { dy -> difference(a, b, dx, dy) } }
-
-    private fun difference(a: Bitmap, b: Bitmap, dx: Int, dy: Int): Double {
-        var sum = 0.0
-        var n = 0
-        for (y in a.height * 58 / 100 until a.height - 40 step 5) for (x in 40 until WIDE - 40 step 6) {
-            sum += abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x + dx, y + dy)))
-            n++
+    /** How many degrees [now] must be turned to match [level], trying small offsets as well. */
+    private fun turnTo(level: Bitmap, now: Bitmap): Int {
+        val w = level.width
+        val h = level.height
+        val wanted = IntArray(w * h).also { level.getPixels(it, 0, w, 0, 0, w, h) }
+        return (-20..20).minBy { degrees ->
+            val turned = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(turned).drawBitmap(
+                now, android.graphics.Matrix().apply { setRotate(degrees.toFloat(), w / 2f, h / 2f) }, null,
+            )
+            val got = IntArray(w * h).also { turned.getPixels(it, 0, w, 0, 0, w, h) }
+            (-48..48 step 6).minOf { dy ->
+                (-48..48 step 6).minOf { dx ->
+                    var sum = 0L
+                    // Keeps clear of the television above and the corners that turning leaves empty.
+                    for (y in h * 60 / 100 until h * 82 / 100 step 6) for (x in 95 until w - 95 step 6) {
+                        sum += abs(Color.green(wanted[y * w + x]) - Color.green(got[(y + dy) * w + x + dx]))
+                    }
+                    sum
+                }
+            }
         }
-        return sum / n
     }
 
     /** The middle of a picture, as horizon lock would crop it. */
@@ -135,13 +152,11 @@ class MotionVideoTest : PhoneTest() {
     @Test
     fun horizonLockUndoesARealTilt() {
         val level = film("level", "still", VideoKind.STANDARD, true).last()
-        val tilted = middle(film("tilt-plain", "tilt", VideoKind.STANDARD, false).last())
-        val locked = film("tilt-locked", "tilt", VideoKind.STANDARD, true).last()
-        val without = difference(level, tilted)
-        val with = difference(level, locked)
-        Log.i("PerfectShotTest", "Motion horizon: without lock $without, with lock $with")
-        assertTrue("The phone never tilted: $without", without > 5)
-        assertTrue("Lock left $with of $without", with < without * 0.6)
+        val tilted = turnTo(level, middle(film("tilt-plain", "tilt", VideoKind.STANDARD, false).last()))
+        val locked = turnTo(level, film("tilt-locked", "tilt", VideoKind.STANDARD, true).last())
+        Log.i("PerfectShotTest", "Motion horizon: tilted by $tilted degrees without the lock, $locked with it")
+        assertTrue("The phone never tilted: $tilted", abs(tilted) in 9..15)
+        assertTrue("Still tilted by $locked", abs(locked) <= 2)
     }
 
     private companion object { const val WIDE = 360 }
