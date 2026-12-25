@@ -61,6 +61,15 @@ abstract class PhoneTest {
         return false
     }
 
+    /** Slides the open panel up until something shows. */
+    protected fun scrollTo(what: BySelector): Boolean {
+        repeat(8) {
+            if (appears(what, 2)) return true
+            phone.swipe(phone.displayWidth / 2, phone.displayHeight / 2, phone.displayWidth / 2, phone.displayHeight * 3 / 10, 30)
+        }
+        return appears(what, 5)
+    }
+
     protected fun tapOn(what: BySelector) {
         assertTrue("Not on screen: $what", appears(what, 30))
         phone.findObject(what).click()

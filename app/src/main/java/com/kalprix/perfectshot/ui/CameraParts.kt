@@ -246,9 +246,10 @@ fun sceneText(scene: Scene, mode: PhotoMode, dark: Boolean): String {
 }
 
 @Composable
-fun SceneLabel(text: String, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
+fun SceneLabel(text: String, onLongPress: () -> Unit, modifier: Modifier = Modifier, resting: Boolean = false) {
     Text(
-        text = text,
+        // "Steady" means the phone rests on something firm, so slower shutters are possible.
+        text = if (resting) "$text · Steady" else text,
         color = Color.White,
         modifier = modifier
             .clip(CircleShape)

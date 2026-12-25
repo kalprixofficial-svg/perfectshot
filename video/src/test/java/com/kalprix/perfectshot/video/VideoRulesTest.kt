@@ -78,12 +78,13 @@ class VideoRulesTest {
     }
 
     @Test fun timeLapseKeepsItsSpeed() {
-        for (camera in listOf(30, 24, 13)) {
-            val clock = LapseClock(10)
-            for (i in 0 until camera * 60) clock.take(1_000_000_000L * i / camera)
-            assertEquals("$camera", 180.0, clock.taken.toDouble(), 2.0)
+        for ((camera, frames) in listOf(30 to 180, 24 to 180, 13 to 180, 2 to 120)) {
+            val clock = LapseClock(10); val shown = ArrayList<Long>()
+            for (i in 0..camera * 60) clock.take(1_000_000_000L * i / camera)?.let { shown += it }
+            assertEquals("$camera", 6000.0, shown.last() / 1e6, 60.0)
+            assertEquals("$camera", frames.toDouble(), shown.size.toDouble(), 3.0)
+            assertTrue(shown.zipWithNext().all { (a, b) -> b > a })
         }
-        val slow = LapseClock(5); for (i in 0 until 60) slow.take(1_000_000_000L * i); assertEquals(60, slow.taken)
         assertEquals(600, filmingSeconds(VideoSettings(kind = VideoKind.TIME_LAPSE, speed = 60), 10))
     }
 

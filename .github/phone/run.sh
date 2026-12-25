@@ -16,7 +16,7 @@ fi
 python3 -m pip -q install grpcio grpcio-tools
 python3 .github/phone/sway.py > sway.txt 2>&1 &
 sleep 5
-./gradlew connectedDebugAndroidTest -Pemulator $A.class=$M --stacktrace || code=1
+./gradlew connectedDebugAndroidTest -Pemulator $A.class=$M,com.kalprix.perfectshot.SoundTest --stacktrace || code=1
 keep motion
 echo "--- moving the phone:"; head -30 sway.txt
 adb logcat -d > logcat.txt

@@ -92,8 +92,7 @@ class VideoTest : PhoneTest() {
             app("codec-${codec.name}", CameraSettings(pro = true, video = small.copy(codec = codec))) {
                 tapOn(starting("Video: "))
                 picture("v-panel-${codec.name}")
-                phone.swipe(phone.displayWidth / 2, phone.displayHeight / 2, phone.displayWidth / 2, phone.displayHeight / 5, 40)
-                assertTrue("No codec choice", appears(By.desc("Codec ${codec.label}"), 20))
+                assertTrue("No codec choice", scrollTo(By.desc("Quality High")) && appears(By.desc("Codec ${codec.label}"), 10))
                 val offered = !phone.hasObject(By.text(Pattern.compile("This phone cannot record.*${codec.label}.*")))
                 Log.i("PerfectShotTest", "${codec.label} button enabled: ${phone.findObject(By.desc("Codec ${codec.label}")).isEnabled}")
                 picture("v-codec-${codec.name}")

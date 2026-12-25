@@ -144,22 +144,26 @@ fun filmingSeconds(video: VideoSettings, seconds: Long): Long = when {
     else -> seconds
 }
 
-/** Picks frames so that a time-lapse plays at exactly the chosen speed. */
-class LapseClock(speed: Int) {
+/**
+ * Picks frames for a time-lapse and says when each is shown. The times come from the real clock, so
+ * the speed stays right even when a busy phone delivers too few frames.
+ */
+class LapseClock(private val speed: Int) {
     private val gapNs = 1_000_000_000L * speed / 30
-    private var nextNs = -1L
-    var taken = 0
+    private var startNs = -1L
+    private var next = 0L
+    /** Length of the video so far. */
+    @Volatile var filmedNs = 0L
         private set
 
-    /** Whether to keep a frame, by its own time, with pauses left out. */
-    fun take(ns: Long): Boolean {
-        if (nextNs < 0) nextNs = ns
-        if (ns < nextNs) return false
-        taken++
-        nextNs += gapNs
-        // After a hiccup, carry on from here instead of taking several frames at once.
-        if (nextNs <= ns) nextNs = ns + gapNs
-        return true
+    /** When to show a frame taken at [ns], with pauses left out, or null to skip it. */
+    fun take(ns: Long): Long? {
+        if (startNs < 0) startNs = ns
+        val since = ns - startNs
+        if (since < next * gapNs) return null
+        next = since / gapNs + 1
+        filmedNs = since / speed
+        return filmedNs
     }
 }
 
