@@ -1,11 +1,12 @@
 """Moves the virtual phone the way the tests ask, through the emulator's own controls."""
 import glob, math, os, subprocess, sys, threading, time
-import grpc
+import grpc, grpc_tools
 from grpc_tools import protoc
 
 lib = os.path.join(os.environ["ANDROID_HOME"], "emulator", "lib")
 os.makedirs("/tmp/pb", exist_ok=True)
-protoc.main(["", f"-I{lib}", "--python_out=/tmp/pb", "--grpc_python_out=/tmp/pb", f"{lib}/emulator_controller.proto"])
+known = os.path.join(os.path.dirname(grpc_tools.__file__), "_proto")
+protoc.main(["", f"-I{lib}", f"-I{known}", "--python_out=/tmp/pb", "--grpc_python_out=/tmp/pb", f"{lib}/emulator_controller.proto"])
 sys.path.insert(0, "/tmp/pb")
 import emulator_controller_pb2 as pb
 import emulator_controller_pb2_grpc as rpc
