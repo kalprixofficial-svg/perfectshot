@@ -41,9 +41,12 @@ class ProbeTest : PhoneTest() {
 
     @Test
     fun compare() {
-        repeat(5) { one("pro $it", true) }
-        repeat(3) { one("pro mono $it", true, Look(ColourProfile.MONO)) }
-        repeat(3) { one("action $it", false, kind = VideoKind.ACTION) }
+        for (round in 1..2) for (off in listOf("", "m", "s", "a", "ms", "msa")) {
+            com.kalprix.perfectshot.camera.Off.what = off
+            com.kalprix.perfectshot.camera.Off.calls = 0
+            one("without [$off] $round", true)
+            Log.i("PerfectShotTest", "PROBE level updates [$off] $round: ${com.kalprix.perfectshot.camera.Off.calls}")
+        }
         one("simple", false)
     }
 }
