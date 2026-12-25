@@ -1819,7 +1819,7 @@ class CameraController(
         }
         val lens = lens
         steadier = steady?.let { Steadier(it, motion.log, isFront) }?.also {
-            steadierLens = if (lens?.focalMm != null && lens.sensorMm != null) lens.focalMm / lens.sensorMm.first else 0.75f
+            steadierLens = testLens ?: if (lens?.focalMm != null && lens.sensorMm != null) lens.focalMm / lens.sensorMm.first else 0.75f
             it.focal = steadierLens.toDouble()
             it.held = held
         }
@@ -1844,7 +1844,7 @@ class CameraController(
     private fun onResult(new: Readback) {
         readback = new
         // Movement counts in the middle of the exposure, halfway down the picture.
-        steadier?.middleNs = ((new.shutterNs ?: 0) + (new.sweepNs ?: 15_000_000L)) / 2
+        steadier?.middleNs = ((new.shutterNs ?: 0) + (new.sweepNs ?: 15_000_000L)) / 2 + testDelayNs
     }
 
     /** Time-lapses take their frames from the live view, so nothing is recorded here yet. */
@@ -2107,6 +2107,14 @@ class CameraController(
         /** Automated tests set this to see the app as if the phone were held sideways. */
         @VisibleForTesting
         var testTurn: Int? = null
+
+        /** The virtual camera misreports its lens and its timing; tests put the measured ones here. */
+        @VisibleForTesting
+        var testLens: Float? = null
+
+        @VisibleForTesting
+        @Volatile
+        var testDelayNs = 0L
 
         /** Automated tests set this to act like a front camera without a flash. */
         @VisibleForTesting

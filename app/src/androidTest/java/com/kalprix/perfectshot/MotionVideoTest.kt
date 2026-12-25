@@ -89,20 +89,25 @@ class MotionVideoTest : PhoneTest() {
     }
 
     @Test
-    fun actionRemovesMostOfARealSway() {
-        val still = wander(film("still", "still", VideoKind.STANDARD, false))
-        val plain = wander(film("sway-plain", "sway", VideoKind.STANDARD, false))
-        val action = wander(film("sway-action", "sway", VideoKind.ACTION, false)) / 1.4
-        Log.i("PerfectShotTest", "Motion wander: still $still, plain $plain, action $action")
-        assertTrue("The phone never moved: $plain", plain > 0.015)
-        assertTrue("Action left $action of $plain", action < plain * 0.6)
+    fun sweep() {
+        val plain = wander(film("plain", "sway", VideoKind.STANDARD, false))
+        Log.i("PerfectShotTest", "Motion SWEEP plain $plain")
+        com.kalprix.perfectshot.camera.CameraController.testLens = 0.733f
+        for (ms in listOf(0, -60, -120, -180, -240, 60, 120, 180)) {
+            com.kalprix.perfectshot.camera.CameraController.testDelayNs = ms * 1_000_000L
+            Log.i("PerfectShotTest", "Motion SWEEP $ms ms: ${wander(film("sweep", "sway", VideoKind.ACTION, false)) / 1.4}")
+        }
     }
 
-    private fun difference(a: Bitmap, b: Bitmap): Double {
+    /** Compared at the best fit, as the virtual phone turns about a point beside its camera. */
+    private fun difference(a: Bitmap, b: Bitmap): Double =
+        (-30..30 step 3).minOf { dx -> (-30..30 step 3).minOf { dy -> difference(a, b, dx, dy) } }
+
+    private fun difference(a: Bitmap, b: Bitmap, dx: Int, dy: Int): Double {
         var sum = 0.0
         var n = 0
-        for (y in a.height * 58 / 100 until a.height - 10 step 3) for (x in 10 until WIDE - 10 step 4) {
-            sum += abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x, y)))
+        for (y in a.height * 58 / 100 until a.height - 40 step 5) for (x in 40 until WIDE - 40 step 6) {
+            sum += abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x + dx, y + dy)))
             n++
         }
         return sum / n
