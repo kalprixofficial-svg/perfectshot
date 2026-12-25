@@ -15,8 +15,8 @@ import org.junit.runner.RunWith
 class ProbeTest : PhoneTest() {
     private val videos = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
 
-    private fun one(name: String, pro: Boolean) {
-        SettingsStore.session = CameraSettings(front = true, mode = CameraMode.VIDEO, pro = pro, video = VideoSettings(size = VideoSize.HD))
+    private fun one(name: String, pro: Boolean, look: Look = Look(), kind: VideoKind = VideoKind.STANDARD) {
+        SettingsStore.session = CameraSettings(front = true, mode = CameraMode.VIDEO, pro = pro, video = VideoSettings(size = VideoSize.HD, kind = kind), look = look)
         ActivityScenario.launch(MainActivity::class.java).use {
             appears(By.desc("Record video"))
             Thread.sleep(6000)
@@ -42,6 +42,8 @@ class ProbeTest : PhoneTest() {
     @Test
     fun compare() {
         repeat(5) { one("pro $it", true) }
-        repeat(2) { one("simple $it", false) }
+        repeat(3) { one("pro mono $it", true, Look(ColourProfile.MONO)) }
+        repeat(3) { one("action $it", false, kind = VideoKind.ACTION) }
+        one("simple", false)
     }
 }
