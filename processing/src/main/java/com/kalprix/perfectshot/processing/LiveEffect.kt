@@ -64,7 +64,8 @@ internal class LiveWorker : SurfaceProcessor {
     @Volatile var steadier: Steadier? = null
 
     private var gl: Gl? = null
-    private var program: LookProgram? = null
+    private val programs = mutableMapOf<Pair<Boolean, Boolean>, LookProgram>()
+    private val direct = FloatArray(16)
     private val outputs = mutableMapOf<SurfaceOutput, EGLSurface>()
     private var newest: SurfaceTexture? = null
     private val camera = FloatArray(16)
@@ -95,8 +96,12 @@ internal class LiveWorker : SurfaceProcessor {
 
     private fun ready(): Gl = gl ?: Gl().also {
         gl = it
-        program = LookProgram(live = true)
+        // Made ready now, so that a phone that can't run looks says so at once.
+        program(detail = false, moving = false)
     }
+
+    private fun program(detail: Boolean, moving: Boolean) =
+        programs.getOrPut(detail to moving) { LookProgram(live = true, detail = detail, moving = moving) }
 
     override fun onInputSurface(request: SurfaceRequest) {
         try {
@@ -153,7 +158,6 @@ internal class LiveWorker : SurfaceProcessor {
 
     private fun draw(frames: SurfaceTexture, texture: Int) {
         val gl = gl ?: return
-        val program = program ?: return
         var fresh = false
         safely("reading a frame") {
             gl.use()
@@ -163,19 +167,25 @@ internal class LiveWorker : SurfaceProcessor {
         }
         if (!fresh) return
         // Worked out once for each frame, so that the screen and the recording always match.
+        val steadier = steadier
         val motion = steadier?.matrix(sensorTime(frames.timestamp, SystemClock.elapsedRealtimeNanos(), System.nanoTime()))
             ?: Steadier.STILL
-        Matrix.invertM(inverse, 0, camera, 0)
+        val moving = steadier != null
+        if (moving) Matrix.invertM(inverse, 0, camera, 0)
+        val numbers = numbers
+        val sharp = numbers.sharpness != 0f
         for ((output, surface) in outputs.toMap()) {
             var drawn = false
             safely("drawing the live view") {
                 output.updateTransformMatrix(placed, camera)
                 gl.use(surface)
-                Matrix.multiplyMM(place, 0, inverse, 0, placed, 0)
+                if (moving) Matrix.multiplyMM(place, 0, inverse, 0, placed, 0)
                 val size = output.size
                 GLES20.glViewport(0, 0, size.width, size.height)
                 val (x, y) = sharpenStep(size.width, size.height)
-                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, camera, x, y, numbers, tools, place, motion)
+                val tools = tools
+                program(detail = sharp || tools.peakingAbove != null, moving = moving)
+                    .draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, if (moving) camera else placed, x, y, numbers, tools, place, motion)
                 EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), surface, frames.timestamp)
                 gl.show(surface)
                 drawn = true
@@ -189,7 +199,9 @@ internal class LiveWorker : SurfaceProcessor {
                 gl.use(film.window)
                 GLES20.glViewport(0, 0, film.width, film.height)
                 val (x, y) = sharpenStep(film.width, film.height)
-                program.draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, camera, x, y, numbers, LiveTools(), film.place, motion)
+                if (!moving) Matrix.multiplyMM(direct, 0, camera, 0, film.place, 0)
+                program(detail = sharp, moving = moving)
+                    .draw(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture, if (moving) camera else direct, x, y, numbers, LiveTools(), film.place, motion)
                 EGLExt.eglPresentationTimeANDROID(EGL14.eglGetCurrentDisplay(), film.window, showAt)
                 gl.show(film.window)
             }

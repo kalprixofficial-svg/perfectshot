@@ -117,9 +117,13 @@ internal class Gl {
     }
 }
 
-/** The colour program, reading either the live camera or a photo. [live] adds the on-screen tools. */
-internal class LookProgram(private val live: Boolean) {
-    private val id = Gl.program(VERTEX, fragment(live))
+/**
+ * The colour program, reading either the live camera or a photo. [live] adds the on-screen tools.
+ * [detail] also looks at each spot's neighbours, for sharpening and peaking, and [moving] steadies
+ * the picture. Both cost a lot at 30 frames a second, so they are left out when not needed.
+ */
+internal class LookProgram(private val live: Boolean, detail: Boolean = true, private val moving: Boolean = false) {
+    private val id = Gl.program(VERTEX, fragment(live, detail, moving))
     private fun at(name: String) = GLES20.glGetUniformLocation(id, name)
     private val corner = GLES20.glGetAttribLocation(id, "aCorner")
     private val uMatrix = at("uMatrix")
@@ -135,7 +139,7 @@ internal class LookProgram(private val live: Boolean) {
     /** [stepX] and [stepY] are how far apart sharpening looks, in picture coordinates. */
     /**
      * [place] takes the finished picture to the upright one, [motion] steadies it there, and [matrix]
-     * takes that to where the camera stored it.
+     * takes that to where the camera stored it. Without [moving], [matrix] does all of it.
      */
     fun draw(
         target: Int, texture: Int, matrix: FloatArray, stepX: Float, stepY: Float, n: LookNumbers, tools: LiveTools?,
@@ -146,8 +150,10 @@ internal class LookProgram(private val live: Boolean) {
         GLES20.glBindTexture(target, texture)
         GLES20.glUniform1i(uSource, 0)
         GLES20.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0)
-        GLES20.glUniformMatrix4fv(uPlace, 1, false, place, 0)
-        GLES20.glUniformMatrix3fv(uMotion, 1, false, motion, 0)
+        if (moving) {
+            GLES20.glUniformMatrix4fv(uPlace, 1, false, place, 0)
+            GLES20.glUniformMatrix3fv(uMotion, 1, false, motion, 0)
+        }
         GLES20.glUniform2f(uStep, stepX, stepY)
         GLES20.glUniform3f(uGain, n.red, n.green, n.blue)
         GLES20.glUniform4f(uTone, n.contrast, n.saturation, n.highlights, n.shadows)
@@ -174,7 +180,7 @@ void main() {
 }
 """
 
-        fun fragment(live: Boolean) = (if (live) "#extension GL_OES_EGL_image_external : require\n" else "") + """
+        fun fragment(live: Boolean, detail: Boolean, moving: Boolean) = (if (live) "#extension GL_OES_EGL_image_external : require\n" else "") + """
 precision highp float;
 varying vec2 vAt;
 uniform mat4 uMatrix;
@@ -184,21 +190,30 @@ uniform vec2 uStep;
 uniform ${if (live) "samplerExternalOES" else "sampler2D"} uSource;
 $LOOK_SHADER
 vec3 pick(vec2 at) {
-    vec3 there = uMotion * vec3((uPlace * vec4(clamp(at, 0.0, 1.0), 0.0, 1.0)).xy, 1.0);
-    vec2 found = clamp(there.xy / there.z, 0.0, 1.0);
+    vec2 found = clamp(at, 0.0, 1.0);
+    ${if (moving) MOVE else ""}
     return texture2D(uSource, (uMatrix * vec4(found, 0.0, 1.0)).xy).rgb;
 }
 """ + (if (live) TOOLS else "") + """
 void main() {
     vec3 c = pick(vAt);
-    vec3 up = pick(vAt + vec2(0.0, uStep.y));
-    vec3 down = pick(vAt - vec2(0.0, uStep.y));
-    vec3 left = pick(vAt - vec2(uStep.x, 0.0));
-    vec3 right = pick(vAt + vec2(uStep.x, 0.0));
+    ${if (detail) NEIGHBOURS else "vec3 up = c, down = c, left = c, right = c;"}
     vec3 done = look(c, (up + down + left + right) * 0.25);
     ${if (live) "done = tools(c, done, up, down, left, right);" else ""}
     gl_FragColor = vec4(done, 1.0);
 }
+"""
+
+        const val MOVE = """
+    vec3 there = uMotion * vec3((uPlace * vec4(found, 0.0, 1.0)).xy, 1.0);
+    found = clamp(there.xy / there.z, 0.0, 1.0);
+"""
+
+        const val NEIGHBOURS = """
+    vec3 up = pick(vAt + vec2(0.0, uStep.y));
+    vec3 down = pick(vAt - vec2(0.0, uStep.y));
+    vec3 left = pick(vAt - vec2(uStep.x, 0.0));
+    vec3 right = pick(vAt + vec2(uStep.x, 0.0));
 """
 
         /** Judged on the camera's own picture, before the look, because that is what can be saved. */
