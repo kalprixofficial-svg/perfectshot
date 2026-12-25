@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.net.Uri
@@ -189,6 +190,26 @@ class VideoRecorder(context: Context) {
         endLapse?.invoke()
         endLapse = null
         recording?.stop()
+    }
+
+    /** How much shorter the sound of a saved video is than its picture, or 0 when it has no sound. */
+    fun missingSoundMs(video: Uri): Long {
+        val reader = MediaExtractor()
+        return try {
+            reader.setDataSource(context, video, null)
+            val lengths = (0 until reader.trackCount).map(reader::getTrackFormat).associate {
+                it.getString(MediaFormat.KEY_MIME).orEmpty().substringBefore('/') to it.getLong(MediaFormat.KEY_DURATION) / 1000
+            }
+            val sound = lengths["audio"]
+            val picture = lengths["video"]
+            if (sound == null || picture == null) 0 else maxOf(0, picture - sound)
+        } catch (e: java.io.IOException) {
+            0
+        } catch (e: RuntimeException) {
+            0
+        } finally {
+            reader.release()
+        }
     }
 
     private companion object {

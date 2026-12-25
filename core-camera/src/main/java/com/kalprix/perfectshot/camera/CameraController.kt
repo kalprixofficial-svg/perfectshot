@@ -107,6 +107,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1379,6 +1381,7 @@ class CameraController(
                 why != null -> Notice("$why, so recording stopped. Your video is saved.", important = true)
                 else -> Notice("Video saved to gallery")
             }
+            if (saved != null && !kind.silent && !processing) checkSound(saved)
         }
         steadier?.reset()
         if (kind.lapse) {
@@ -1416,6 +1419,17 @@ class CameraController(
             }
             stopReason = reason
             recorder.stop()
+        }
+    }
+
+    /** A phone that is far too busy can lose the end of the sound, and nobody should find out too late. */
+    private fun checkSound(video: Uri) {
+        owner.lifecycleScope.launch {
+            val missing = withContext(Dispatchers.IO) { recorder.missingSoundMs(video) }
+            Log.i(TAG, "Sound is shorter than the picture by $missing ms")
+            if (missing > 1500 && !recorder.isRecording) {
+                notice = Notice("Video saved, but your phone was too busy: about ${(missing + 500) / 1000} seconds have no sound", important = true)
+            }
         }
     }
 
