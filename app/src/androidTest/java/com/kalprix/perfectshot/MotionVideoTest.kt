@@ -98,11 +98,15 @@ class MotionVideoTest : PhoneTest() {
         assertTrue("Action left $action of $plain", action < plain * 0.6)
     }
 
-    private fun difference(a: Bitmap, b: Bitmap): Double {
+    /** Compared at the best fit, as the virtual phone turns about a point beside its camera. */
+    private fun difference(a: Bitmap, b: Bitmap): Double =
+        (-30..30 step 3).minOf { dx -> (-30..30 step 3).minOf { dy -> difference(a, b, dx, dy) } }
+
+    private fun difference(a: Bitmap, b: Bitmap, dx: Int, dy: Int): Double {
         var sum = 0.0
         var n = 0
-        for (y in a.height * 58 / 100 until a.height - 10 step 3) for (x in 10 until WIDE - 10 step 4) {
-            sum += abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x, y)))
+        for (y in a.height * 58 / 100 until a.height - 40 step 5) for (x in 40 until WIDE - 40 step 6) {
+            sum += abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x + dx, y + dy)))
             n++
         }
         return sum / n
