@@ -11,9 +11,17 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [75d4d2ad8742ecc390d650037bad5e1d93303287, 796232e]
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v4
+      - run: |
+          cp probe/ProbeTest.kt /tmp/
+          git fetch -q --depth 60 origin main stage-3c && git checkout -qf ${{ matrix.which }}
+          cp /tmp/ProbeTest.kt app/src/androidTest/java/com/kalprix/perfectshot/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -49,34 +57,6 @@ jobs:
           profile: pixel_6
           disk-size: 4096M
           emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated -grpc 8554
-          script: ONLY_MOTION=1 bash .github/phone/run.sh
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene -camera-front emulated
+          script: adb shell settings put global hide_error_dialogs 1; ./gradlew connectedDebugAndroidTest -Pemulator -Pandroid.testInstrumentationRunnerArguments.class=com.kalprix.perfectshot.ProbeTest --stacktrace; code=$?; adb logcat -d > logcat.txt; grep -E "PerfectShot|AndroidRuntime|FATAL" logcat.txt | tail -150; exit $code
 
-      - name: Keep screenshots and logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: virtual-phone
-          path: |
-            logcat.txt
-            kept/
-            app/build/reports/androidTests/
-
-      - name: Save screenshots to a side branch
-        if: always()
-        run: |
-          mkdir -p /tmp/shots && (cp logcat.txt /tmp/shots/ || echo none > /tmp/shots/none.txt)
-          find kept -name '*.png' -exec cp {} /tmp/shots/ \; || true
-          cd /tmp/shots && git init -q -b test-screenshots && git add -A
-          git -c user.name=build -c user.email=build@localhost commit -qm "Run ${{ github.run_number }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" test-screenshots
-
-      - name: Publish the installable app
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-${{ github.run_number }}" PerfectShot.apk \
-            --target "${{ github.sha }}" \
-            --title "PerfectShot test build ${{ github.run_number }}" \
-            --notes "Tap PerfectShot.apk below on your phone to install."
