@@ -41,7 +41,7 @@ class ProbeTest : PhoneTest() {
 
     @Test
     fun compare() {
-        for (round in 1..2) for (off in listOf("", "m", "s", "a", "ms", "msa")) {
+        for (round in 1..2) for (off in listOf("f", "", "m", "s", "a", "ms", "msa")) {
             com.kalprix.perfectshot.camera.Off.what = off
             com.kalprix.perfectshot.camera.Off.calls = 0
             one("without [$off] $round", true)
