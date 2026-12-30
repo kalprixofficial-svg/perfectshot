@@ -231,7 +231,7 @@ Stage 2 was built in two parts, both finished. 2A: Professional Mode, exposure, 
 
 3A: sizes, frame rates, codec, quality, stabilisation, manual controls, looks and pause in video. 3B: audio (K). 3C: special video modes, action, horizon lock, anti-shake photos and tripod detection (I9, J4-J7).
 
-Sound effects (K1, K4-K7, gain) were accurate in saved files, but on the slow virtual phone they could lose the last few seconds of sound; the app then says so. Whether my phone keeps up needs a check. With every effect off, sound takes the ordinary path and is complete.
+Sound effects (K1, K4-K7, gain) were accurate in saved files, but on the slow virtual phone they could lose the last few seconds of sound; the app then says so. Whether my phone keeps up needs a check. With every effect off, Pro could still lose the end of the sound there, though Simple Mode did not; the app now compares the lengths after saving and says so.
 
 Sound processing needs CameraX 1.8.0-alpha01, a test version, chosen by me on 25 December 2026. Move to the stable 1.8 when it is out. Picking an external microphone uses a CameraX setting meant for its own use; check it at each update.
 
@@ -246,3 +246,6 @@ Phases 1 and 2 of the first plan are built. Phases 3 and 4 were never started; t
 - Enhancement: stage 5 (H8)
 - Result screen (best photo, compare with the original, other burst frames): stage 5
 
+## Before sharing the app with anyone
+
+The signing key in this project is a test key, and it is public. Replace it with a private one, kept in GitHub's secrets, before anyone else installs the app.
