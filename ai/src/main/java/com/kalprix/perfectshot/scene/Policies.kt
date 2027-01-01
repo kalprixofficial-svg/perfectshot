@@ -15,6 +15,8 @@ class FocusPolicy {
     }
 
     private var focused: Box? = null
+    private var focusedX = 0f
+    private var focusedY = 0f
     private var focusedAt = 0L
     private var lostAt: Long? = null
 
@@ -27,11 +29,14 @@ class FocusPolicy {
     /** Call when the user has focused by hand, so it is not immediately overridden. */
     fun userFocused(box: Box, now: Long) {
         focused = box
+        focusedX = box.centerX
+        focusedY = box.centerY
         focusedAt = now
         lostAt = null
     }
 
-    fun update(box: Box?, now: Long): Action {
+    /** [eye] is where focus belongs on a face; otherwise the middle of [box]. */
+    fun update(box: Box?, now: Long, eye: Pair<Float, Float>? = null): Action {
         val last = focused
         if (box == null) {
             if (last == null) return Action.None
@@ -41,14 +46,20 @@ class FocusPolicy {
             return Action.Release
         }
         lostAt = null
+        val x = eye?.first ?: box.centerX
+        val y = eye?.second ?: box.centerY
+        // An eye is a small target, so focus follows it more closely.
+        val slack = if (eye != null) 0.07f else 0.12f
         val changed = last == null ||
-            abs(box.centerX - last.centerX) > 0.12f ||
-            abs(box.centerY - last.centerY) > 0.12f ||
+            abs(x - focusedX) > slack ||
+            abs(y - focusedY) > slack ||
             abs(ln(max(box.height, .01f) / max(last.height, .01f))) > 0.35f
         if (!changed || (last != null && now - focusedAt < 1200)) return Action.None
         focused = box
+        focusedX = x
+        focusedY = y
         focusedAt = now
-        return Action.At(box.centerX.coerceIn(0.02f, .98f), box.centerY.coerceIn(0.02f, .98f))
+        return Action.At(x.coerceIn(0.02f, .98f), y.coerceIn(0.02f, .98f))
     }
 }
 
@@ -138,7 +149,7 @@ class ZoomPolicy {
 
     companion object {
         /** How much closer to go so that the subject fills a pleasing share of the picture. */
-        internal fun frame(scene: Scene, box: Box): Float? {
+        fun frame(scene: Scene, box: Box): Float? {
             val (goodWidth, goodHeight) = when (scene) {
                 Scene.PERSON -> 0.5f to 0.18f // The box is only the face; leave room for the body.
                 Scene.GROUP -> 0.75f to 0.5f
@@ -146,7 +157,7 @@ class ZoomPolicy {
                 Scene.FOOD -> 0.8f to 0.6f
                 Scene.PRODUCT -> 0.7f to 0.55f
                 Scene.DOCUMENT -> 0.9f to 0.8f
-                Scene.LANDSCAPE, Scene.OTHER -> return null
+                Scene.LANDSCAPE, Scene.ARCHITECTURE, Scene.OTHER -> return null
             }
             val closer = min(goodWidth / max(box.width, .01f), goodHeight / max(box.height, .01f))
             // Zoom works around the middle, so never push an off-centre subject out of frame.

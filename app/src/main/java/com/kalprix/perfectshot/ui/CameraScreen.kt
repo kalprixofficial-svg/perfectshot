@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -87,7 +88,7 @@ private const val DIM_AFTER_MS = 20_000L
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
 
-enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK, VIDEO, SOUND }
+enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK, VIDEO, SOUND, ASSIST }
 
 @Composable
 fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport: () -> Unit) {
@@ -150,6 +151,21 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
     val ratio = shape.ratio
     val belowTopBar = shape == PhotoShape.FOUR_THREE || shape == PhotoShape.SQUARE
     val recording = camera.recordedSeconds
+    val shoot = {
+        camera.takePhoto(
+            onShutter = {
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                scope.launch {
+                    blink.snapTo(0.7f)
+                    blink.animateTo(0f, tween(180))
+                }
+            },
+        )
+    }
+    DisposableEffect(camera) {
+        camera.onMoment = shoot
+        onDispose { camera.onMoment = null }
+    }
 
     Box(
         Modifier
@@ -195,6 +211,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             if (camera.isPro && camera.settings.histogram) {
                 Histogram({ camera.histogram }, turn, Modifier.align(Alignment.TopStart).padding(10.dp))
             }
+            if (panel == null) FramingArrow(camera.tip?.move, turn, Modifier.align(Alignment.Center))
             focusTap?.let { FocusRing(it.position) }
 
             // A brief dark blink confirms the moment of capture.
@@ -214,6 +231,8 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 panel = null
                 camera.setPro(it)
             },
+            onAssist = { panel = if (panel == Panel.ASSIST) null else Panel.ASSIST },
+            assistOpen = panel == Panel.ASSIST,
             Modifier.align(Alignment.TopCenter),
         )
 
@@ -221,11 +240,13 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            NoticePill(camera.notice?.text)
+            NoticePill(camera.notice?.text ?: if (camera.autoCapture && panel == null && camera.waitingFor.isNotEmpty()) "Auto-capture is waiting for ${camera.waitingFor}" else null)
+            if (panel == null && recording == null) TipBar(camera) { panel = Panel.ASSIST }
             if (camera.turn == 0) panel?.let { ControlPanel(it, camera, Modifier.padding(horizontal = 14.dp)) }
             ZoomRow(camera, turn)
             run {
@@ -267,15 +288,7 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                     onClick = {
                         panel = null
                         when {
-                            !camera.isVideo -> camera.takePhoto(
-                                onShutter = {
-                                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    scope.launch {
-                                        blink.snapTo(0.7f)
-                                        blink.animateTo(0f, tween(180))
-                                    }
-                                },
-                            )
+                            !camera.isVideo -> shoot()
                             recording == null && !camera.video.kind.silent && !camera.hasSoundPermission() && !silentVideoChosen -> askForSound = true
                             else -> camera.toggleRecording()
                         }
@@ -343,6 +356,8 @@ private fun TopBar(
     onOpenSettings: () -> Unit,
     onOpenReport: () -> Unit,
     onPro: (Boolean) -> Unit,
+    onAssist: () -> Unit,
+    assistOpen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -359,13 +374,21 @@ private fun TopBar(
             RoundButton("Settings", size = 48.dp, onClick = onOpenSettings) {
                 Icon(painterResource(R.drawable.ic_settings), null, Modifier.rotate(turn), tint = Color.White)
             }
+            val able = !camera.handsOff && !camera.video.kind.lapse || !camera.isVideo
+            if (able) RoundButton("AI Assistant", size = 48.dp, onClick = onAssist) {
+                Icon(
+                    painterResource(R.drawable.ic_assist), null, Modifier.rotate(turn),
+                    tint = if (assistOpen || camera.autoCapture || camera.applied != null) Accent else Color.White,
+                )
+            }
             if (camera.isPro && !camera.handsOff) ExposureMeter(camera.meter) else SceneLabel(
                 text = if (camera.isVideo) {
                     "${camera.video.kind.label.replace("Standard", "Video")} · ${timeText(camera.videoSecondsLeft)} left"
                 } else {
-                    sceneText(camera.tracked.scene, camera.photoMode, camera.isDark)
+                    sceneText(camera.tracked, camera.photoMode, camera.isDark)
                 },
                 onLongPress = onOpenReport,
+                modifier = Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
                 resting = camera.tripod,
             )
         } else {

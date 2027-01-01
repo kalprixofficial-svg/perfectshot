@@ -67,6 +67,8 @@ data class CameraSettings(
     val sound: SoundSettings = SoundSettings(),
     /** Waits a moment for a calmer hand when a photo needs a slow shutter. */
     val antiShake: Boolean = true,
+    /** Shows one short suggestion at a time on the main screen. */
+    val tips: Boolean = true,
 )
 
 private val Context.store by preferencesDataStore("camera")
@@ -119,6 +121,7 @@ class SettingsStore(context: Context) {
                     speed = saved[LAPSE_SPEED] ?: normal.video.speed,
                 ),
                 antiShake = saved[ANTI_SHAKE] ?: normal.antiShake,
+                tips = saved[TIPS] ?: normal.tips,
                 sound = SoundSettings(
                     mic = saved.choice(MIC, normal.sound.mic),
                     shape = saved.choice(SOUND_SHAPE, normal.sound.shape),
@@ -173,6 +176,7 @@ class SettingsStore(context: Context) {
                 it[HORIZON] = settings.video.horizon
                 it[LAPSE_SPEED] = settings.video.speed
                 it[ANTI_SHAKE] = settings.antiShake
+                it[TIPS] = settings.tips
                 it[MIC] = settings.sound.mic.name
                 it[SOUND_SHAPE] = settings.sound.shape.name
                 it[WIND] = settings.sound.wind.name
@@ -227,6 +231,7 @@ class SettingsStore(context: Context) {
         private val HORIZON = booleanPreferencesKey("horizon")
         private val LAPSE_SPEED = intPreferencesKey("lapse_speed")
         private val ANTI_SHAKE = booleanPreferencesKey("anti_shake")
+        private val TIPS = booleanPreferencesKey("tips")
         private val MIC = stringPreferencesKey("mic")
         private val SOUND_SHAPE = stringPreferencesKey("sound_shape")
         private val WIND = stringPreferencesKey("wind")

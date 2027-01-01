@@ -120,6 +120,16 @@ fun colourGains(kelvin: Int, tint: Int, calibration: ColourCalibration): Triple<
     return Triple((gains[0] / lowest).toFloat(), (gains[1] / lowest).toFloat(), (gains[2] / lowest).toFloat())
 }
 
+/** Works backwards from the camera's own colour balance to the light it must be seeing. */
+fun kelvinFrom(red: Float, blue: Float, calibration: ColourCalibration): Int? {
+    if (red <= 0 || blue <= 0) return null
+    val seen = log2(red / blue)
+    return (2000..10000 step 100).minByOrNull { kelvin ->
+        val (r, _, b) = colourGains(kelvin, 0, calibration)
+        abs(log2(r / b) - seen)
+    }
+}
+
 /** The colour of a light, as standard x and y coordinates (Kim et al. approximation). */
 internal fun lightColour(kelvin: Int, tint: Int): Pair<Double, Double> {
     fun plain(t: Double): Pair<Double, Double> {

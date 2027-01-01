@@ -82,6 +82,7 @@ fun ControlPanel(panel: Panel, camera: CameraController, modifier: Modifier = Mo
             Panel.LOOK -> LookPanel(camera)
             Panel.VIDEO -> VideoPanel(camera)
             Panel.SOUND -> SoundPanel(camera)
+            Panel.ASSIST -> AssistPanel(camera)
         }
     }
 }

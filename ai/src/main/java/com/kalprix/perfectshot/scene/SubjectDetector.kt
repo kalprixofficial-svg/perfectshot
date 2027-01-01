@@ -7,6 +7,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.face.FaceLandmark
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.mlkit.vision.objects.ObjectDetection
@@ -25,6 +26,8 @@ class SubjectDetector private constructor() {
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
             .setMinFaceSize(0.08f)
             .enableTracking()
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
             .build(),
     )
     private val objects = ObjectDetection.getClient(
@@ -74,7 +77,23 @@ class SubjectDetector private constructor() {
 
         return Detections(
             faces = foundFaces
-                .map { Found(it.trackingId, place(it.boundingBox), isFace = true) }
+                .map { face ->
+                    val open = listOfNotNull(face.leftEyeOpenProbability, face.rightEyeOpenProbability)
+                    Found(
+                        face.trackingId,
+                        place(face.boundingBox),
+                        isFace = true,
+                        eye = nearestEye(
+                            listOfNotNull(
+                                face.getLandmark(FaceLandmark.LEFT_EYE)?.position,
+                                face.getLandmark(FaceLandmark.RIGHT_EYE)?.position,
+                            ).map { it.x / width to it.y / height },
+                            face.headEulerAngleY,
+                        )?.let { (x, y) -> toScreen(Box(x, y, x, y)).let { it.left to it.top } },
+                        eyesOpen = open.minOrNull(),
+                        smile = face.smilingProbability,
+                    )
+                }
                 .filter { it.isVisible() },
             objects = foundObjects
                 .map { item ->

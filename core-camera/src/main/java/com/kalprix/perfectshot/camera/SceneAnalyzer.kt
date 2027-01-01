@@ -11,10 +11,12 @@ import androidx.camera.core.ImageProxy
 import com.google.mlkit.vision.common.InputImage
 import com.kalprix.perfectshot.processing.LiveTools
 import com.kalprix.perfectshot.scene.Box
+import com.kalprix.perfectshot.scene.ColourCast
 import com.kalprix.perfectshot.scene.Detections
 import com.kalprix.perfectshot.scene.FrameMapper
 import com.kalprix.perfectshot.scene.LightMap
 import com.kalprix.perfectshot.scene.SubjectDetector
+import kotlin.math.abs
 
 private const val COLUMNS = 36
 private const val ROWS = 64
@@ -27,6 +29,9 @@ class SceneFrame(
     /** Share of the picture at each of 64 brightness levels, from black to white. */
     val histogram: FloatArray?,
     val tools: ToolMask?,
+    /** False when the detectors rested and the subjects are from the look before. */
+    val fresh: Boolean,
+    val cast: ColourCast?,
 )
 
 /**
@@ -53,6 +58,8 @@ class SceneAnalyzer(
     private var detectedAt = 0L
     private var detectTook = 0L
     private var lastFound = Detections()
+    private var cast: ColourCast? = null
+    private var castAt = 0L
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(image: ImageProxy) {
@@ -79,7 +86,8 @@ class SceneAnalyzer(
             val light = measureLight(frame, mapper)
             val histogram = if (wantHistogram()) histogram(frame) else null
             val tools = wantTools()?.let { mark(frame, mapper, it) }
-            val found = if (now - detectedAt < restMs()) lastFound else try {
+            val resting = now - detectedAt < restMs()
+            val found = if (resting) lastFound else try {
                 val picture = testPicture?.let { InputImage.fromBitmap(it, 0) }
                     ?: InputImage.fromMediaImage(media, turn)
                 detector.detect(picture, now, mapper::uprightToScreen)
@@ -97,7 +105,11 @@ class SceneAnalyzer(
                 if (failures++ == 0) Log.w("PerfectShot", "Detection failed", e)
                 Detections()
             }
-            onFrame(SceneFrame(found, light, histogram, tools))
+            if (now - castAt > 700) {
+                castAt = now
+                cast = measureCast(frame)
+            }
+            onFrame(SceneFrame(found, light, histogram, tools, fresh = !resting, cast))
         }
     }
 
@@ -135,6 +147,29 @@ class SceneAnalyzer(
                 bytes.get(y.coerceIn(0, bottom) * plane.rowStride + x.coerceIn(0, right) * plane.pixelStride).toInt() and 0xFF
             },
         )
+    }
+
+    /** Looks for near-grey surfaces that lean orange or blue, the sign of two kinds of light. */
+    private fun measureCast(frame: ImageProxy): ColourCast? {
+        if (frame.planes.size < 3) return null
+        val (ys, us, vs) = frame.planes
+        val crop = frame.cropRect
+        var grey = 0
+        var warm = 0
+        var cool = 0
+        for (row in 0 until 24) for (column in 0 until 24) {
+            val x = crop.left + (crop.width() * (column + .5f) / 24).toInt()
+            val y = crop.top + (crop.height() * (row + .5f) / 24).toInt()
+            fun chroma(plane: ImageProxy.PlaneProxy) =
+                (plane.buffer.get(y / 2 * plane.rowStride + x / 2 * plane.pixelStride).toInt() and 0xFF) - 128
+            val bright = ys.buffer.get(y * ys.rowStride + x * ys.pixelStride).toInt() and 0xFF
+            val u = chroma(us)
+            val v = chroma(vs)
+            if (bright !in 70..235 || abs(u) > 34 || abs(v) > 34) continue
+            grey++
+            if (v - u > 16) warm++ else if (v - u < -16) cool++
+        }
+        return if (grey < 80) null else ColourCast(warm / 576f, cool / 576f)
     }
 
     private fun measureLight(frame: ImageProxy, mapper: FrameMapper): LightMap {

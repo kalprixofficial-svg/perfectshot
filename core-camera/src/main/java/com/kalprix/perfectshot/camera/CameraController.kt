@@ -69,7 +69,23 @@ import com.kalprix.perfectshot.scene.LightMap
 import com.kalprix.perfectshot.processing.LiveEffect
 import com.kalprix.perfectshot.processing.LiveTools
 import com.kalprix.perfectshot.processing.PhotoFinisher
+import com.kalprix.perfectshot.assistant.Area
+import com.kalprix.perfectshot.assistant.Gear
+import com.kalprix.perfectshot.assistant.Goal
+import com.kalprix.perfectshot.assistant.Outcome
+import com.kalprix.perfectshot.assistant.Preset
+import com.kalprix.perfectshot.assistant.Sight
+import com.kalprix.perfectshot.assistant.Tip
+import com.kalprix.perfectshot.assistant.TipGate
+import com.kalprix.perfectshot.assistant.Setup as AssistantSetup
+import com.kalprix.perfectshot.assistant.plan
+import com.kalprix.perfectshot.assistant.tips
 import com.kalprix.perfectshot.scene.Box
+import com.kalprix.perfectshot.scene.ColourCast
+import com.kalprix.perfectshot.scene.Lighting
+import com.kalprix.perfectshot.scene.MomentPolicy
+import com.kalprix.perfectshot.scene.nameLight
+import com.kalprix.perfectshot.scene.seenWhenHeld
 import com.kalprix.perfectshot.scene.DarkSense
 import com.kalprix.perfectshot.scene.ExposurePolicy
 import com.kalprix.perfectshot.scene.FocusPolicy
@@ -103,6 +119,7 @@ import com.kalprix.perfectshot.video.VideoOffer
 import com.kalprix.perfectshot.video.VideoRecorder
 import com.kalprix.perfectshot.video.bitRate
 import com.kalprix.perfectshot.video.secondsLeft
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.pow
@@ -123,6 +140,9 @@ private const val SPECIAL_PHOTO_TIMEOUT_MS = 15_000L
 
 /** A one-line message for the screen. Each one is a new object, so repeats still show. */
 class Notice(val text: String, val important: Boolean = false)
+
+/** A recommendation in use, with what came before it so that it can be undone. */
+class Applied(val name: String, val changed: List<String>, val skipped: List<String>, val before: AssistantSetup)
 
 /**
  * Owns the camera. The screen reads the state below and calls the functions; everything here
@@ -198,6 +218,34 @@ class CameraController(
     private val exposurePolicy = ExposurePolicy()
     private val zoomPolicy = ZoomPolicy()
     private val darkSense = DarkSense()
+    private val tipGate = TipGate()
+    private val moment = MomentPolicy()
+    private var consulting: Job? = null
+    private var light: LightMap? = null
+    private var cast: ColourCast? = null
+    private var chasing = false
+    private var zoomByHand = false
+    /** A zoom that a recommendation asked for, kept through camera restarts. */
+    private var presetZoom: Float? = null
+    private var checkApplied = false
+
+    /** The one suggestion on screen, if any. */
+    var tip by mutableStateOf<Tip?>(null)
+        private set
+    /** What the assistant sees and measures, refreshed a few times a second. */
+    var sight by mutableStateOf(Sight())
+        private set
+    /** The last goal, preset or tip that was applied. */
+    var applied by mutableStateOf<Applied?>(null)
+        private set
+    /** Takes photos by itself at good moments. Always starts off. */
+    var autoCapture by mutableStateOf(false)
+        private set
+    /** What automatic capture is waiting for. */
+    var waitingFor by mutableStateOf("")
+        private set
+    /** Called to take a photo by itself, so the screen can blink as it does for the button. */
+    var onMoment: (() -> Unit)? = null
     private var glide: Job? = null
     private var glideEndedAt = 0L
     private var specialPhoto: Job? = null
@@ -489,6 +537,7 @@ class CameraController(
         updateListening()
         updateLevel()
         watchMotion()
+        consultOften(on)
         // CameraX ends a recording by itself when the app is left; a time-lapse needs telling.
         if (!on && kind.lapse && recorder.isRecording) recorder.stop()
         if (on) refreshLastPhoto()
@@ -502,7 +551,7 @@ class CameraController(
     private var watching = false
 
     private fun updateLevel() {
-        val wanted = watching && settings.level
+        val wanted = watching && (settings.level || settings.tips)
         levelSensor.watch(wanted)
         if (!wanted) tilt = null
     }
@@ -573,6 +622,9 @@ class CameraController(
 
     private fun changeCamera(lens: ZoomStop? = null) {
         extraLens = lens
+        presetZoom = null
+        zoomByHand = lens != null
+        applied = null
         autoZoom = lens == null && !isPro
         manualEv = null
         tracker.reset()
@@ -586,6 +638,8 @@ class CameraController(
         if (busy || mode == settings.mode) return
         settings = settings.copy(mode = mode)
         torch = false
+        autoCapture = false
+        presetZoom = null
         autoZoom = mode == CameraMode.PHOTO && !isPro && extraLens == null
         updateMics()
         updateListening()
@@ -706,6 +760,7 @@ class CameraController(
         if (busy) return
         settings = CameraSettings(front = !canFlip && isFront)
         remember(ManualShot())
+        autoCapture = false
         updateLevel()
         torch = false
         changeCamera()
@@ -776,6 +831,8 @@ class CameraController(
     fun setPro(on: Boolean) {
         if (busy || on == settings.pro) return
         settings = settings.copy(pro = on)
+        presetZoom = null
+        zoomByHand = false
         autoZoom = !on
         bind()
     }
@@ -1078,12 +1135,16 @@ class CameraController(
         }
         if (extraLens != null) changeCamera()
         autoZoom = false
+        zoomByHand = true
+        presetZoom = null
         glideTo(stop.ratio.coerceIn(minZoom, maxOf(minZoom, maxZoom)))
     }
 
     /** Pinching takes over from auto zoom. */
     fun pinch(factor: Float) {
         autoZoom = false
+        zoomByHand = true
+        presetZoom = null
         glide?.cancel()
         val base = extraLens?.ratio ?: 1f
         applyZoom(zoomAfterPinch(zoom / base, factor, minZoom, maxZoom))
@@ -1094,6 +1155,8 @@ class CameraController(
         if (busy) return
         if (extraLens != null) changeCamera()
         autoZoom = true
+        zoomByHand = false
+        presetZoom = null
         zoomPolicy.reset()
         glideTo(1f.coerceIn(minZoom, maxOf(minZoom, maxZoom)))
     }
@@ -1161,26 +1224,34 @@ class CameraController(
             }
         }
         if (focusLocked) return focusAt(x, y, hold = true)
-        if (analysis != null && !isVideo) {
-            tracker.tap(x / width, y / height, now)
+        val found = analysis != null && tracker.tap(x / width, y / height, now)
+        if (analysis != null && (!isVideo || found)) {
             focusPolicy.userFocused(Box.around(x / width, y / height, 0.2f), now)
         }
         // With no scene analysis the focus lets go by itself, as nothing else would release it.
-        return focusAt(x, y, hold = analysis != null && !isVideo)
+        return focusAt(x, y, hold = analysis != null && (!isVideo || found))
     }
 
     /** Focuses and sets brightness at a point. Returns false if this camera can't. */
-    private fun focusAt(x: Float, y: Float, hold: Boolean): Boolean {
+    private fun focusAt(x: Float, y: Float, hold: Boolean, face: Box? = null): Boolean {
         val active = camera ?: return false
-        val point = previewView.meteringPointFactory.createPoint(x, y)
+        // An eye needs a small focus area; brightness still comes from the whole face.
+        val point = if (face == null) {
+            previewView.meteringPointFactory.createPoint(x, y)
+        } else {
+            previewView.meteringPointFactory.createPoint(x, y, 0.07f)
+        }
         val metering = if (isPro) shot.metering else Metering.SUBJECT
-        val flags = if (metering == Metering.SUBJECT) {
+        val flags = if (metering == Metering.SUBJECT && face == null) {
             FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
         } else {
             FocusMeteringAction.FLAG_AF
         }
         val action = FocusMeteringAction.Builder(point, flags).apply {
             val factory = previewView.meteringPointFactory
+            if (metering == Metering.SUBJECT && face != null) {
+                addPoint(factory.createPoint(face.centerX * previewView.width, face.centerY * previewView.height), FocusMeteringAction.FLAG_AE)
+            }
             if (metering == Metering.CENTRE) {
                 addPoint(factory.createPoint(previewView.width / 2f, previewView.height / 2f, 0.5f), FocusMeteringAction.FLAG_AE)
             }
@@ -1197,11 +1268,15 @@ class CameraController(
         val active = camera
         if (released || active == null || analysis == null || heat.analysisGapMs == null) return
         val now = SystemClock.elapsedRealtime()
-        val seen = tracker.update(frame.detections, now)
+        val raw = tracker.update(frame.detections, now, frame.fresh)
+        // Sweeping the phone across a still scene makes everything seem to move.
+        val seen = if (raw.moving && motion.speed() > 0.3) raw.copy(moving = false) else raw
         tracked = seen
+        light = frame.light
+        cast = frame.cast
         histogram = frame.histogram
         toolMask = frame.tools.takeIf { isVideo && isPro && motionCrop == 1f }
-        isDark = darkSense.update(readback?.sceneBrightness, frame.light)
+        isDark = darkSense.update(if (chosenExposure != null) trueBrightness() else readback?.sceneBrightness, frame.light)
         // The maker's night and HDR modes ignore manual settings, so any of those rules them out.
         val userChose = manualEv != null || focusLocked || torch || settings.whiteBalance != WhiteBalance.AUTO
         photoMode = choosePhotoMode(
@@ -1214,11 +1289,17 @@ class CameraController(
         if (isPro) photoMode = PhotoMode.NORMAL
         if (byHand) measure(seen, frame.light, now)
         // In video the camera's own continuous focus is smoother than refocusing again and again.
-        val follow = !isVideo && !focusLocked && (!isPro || shot.focusWay == FocusWay.CONTINUOUS)
-        if (follow) when (val focus = focusPolicy.update(seen.box, now)) {
+        // Something the user tapped is followed there too.
+        val chase = isVideo && !handsOff && (tracker.following || chasing)
+        if (tracker.following) chasing = chase
+        val follow = (!isVideo || chase) && !focusLocked && (!isPro || shot.focusWay == FocusWay.CONTINUOUS)
+        if (follow) when (val focus = focusPolicy.update(seen.box.takeIf { !isVideo || tracker.following }, now, seen.eye)) {
             is FocusPolicy.Action.At ->
-                focusAt(focus.x * previewView.width, focus.y * previewView.height, hold = true)
-            FocusPolicy.Action.Release -> aim()
+                focusAt(focus.x * previewView.width, focus.y * previewView.height, hold = true, face = seen.box.takeIf { seen.eye != null })
+            FocusPolicy.Action.Release -> {
+                chasing = false
+                aim()
+            }
             FocusPolicy.Action.None -> Unit
         }
 
@@ -1230,6 +1311,225 @@ class CameraController(
             val moving = glide?.isActive == true || now - glideEndedAt < 400
             zoomPolicy.update(seen, zoom, ZoomLimits(minZoom, maxZoom, lenses), isDark, moving, now)
                 ?.let(::glideTo)
+        }
+
+        if (autoCapture && !isVideo && !busy && photosInProgress == 0) {
+            val good = moment.update(seen, motion.speed(), now)
+            waitingFor = moment.waitingFor
+            if (good) {
+                Log.i(TAG, "Automatic photo of ${seen.scene}")
+                onMoment?.invoke()
+            }
+        }
+    }
+
+    /** The scene's brightness in EV. With settings made by hand the picture itself says how far off they are. */
+    private fun trueBrightness(): Float? {
+        val metered = readback?.sceneBrightness ?: return null
+        val exposure = camera?.cameraInfo?.exposureState ?: return metered
+        return if (chosenExposure != null) {
+            light?.let { metered + meterStops(it.mean) }
+        } else {
+            metered + exposure.exposureCompensationIndex * exposure.exposureCompensationStep.toFloat()
+        }
+    }
+
+    /** What is set by hand, which the assistant leaves alone until "Return to Auto". */
+    val byUser: Set<Area>
+        get() = buildSet {
+            if (manualEv != null || (isPro && ownShot.held)) add(Area.EXPOSURE)
+            if (settings.whiteBalance != WhiteBalance.AUTO || (isPro && ownShot.kelvin != null)) add(Area.COLOUR)
+            if (focusLocked || (isPro && ownShot.focusWay != FocusWay.CONTINUOUS)) add(Area.FOCUS)
+            if (zoomByHand || presetZoom != null) add(Area.ZOOM)
+        }
+
+    val gear: Gear
+        get() {
+            val lens = lens ?: return Gear()
+            return Gear(
+                iso = lens.iso, shutterNs = lens.shutterNs, aperture = lens.apertures.firstOrNull() ?: 1.8f,
+                manualExposure = lens.manualSensor && lens.iso != null && lens.shutterNs != null,
+                manualColour = lens.manualColour && lens.colour != null,
+                closestFocus = lens.closestFocus ?: 0f,
+                equivalentMm = lens.equivalentMm ?: 26f,
+                flash = hasFlash,
+                zoom = ZoomLimits(minZoom, maxZoom, lenses),
+                colours = WhiteBalance.entries.filter { it.label in lens.whiteBalance }.toSet(),
+                ev = lens.ev,
+                looks = looksWork,
+                lockFocus = canLockFocus,
+                noCinematic = when {
+                    !lens.manualSensor -> "this lens doesn't let apps set the shutter"
+                    lens.paces.none { 24 in it } -> "this lens doesn't offer apps 24 FPS"
+                    else -> null
+                },
+                fastestVideo = lens.videos.filter { !it.highSpeed && it.fps >= 25 }.maxOfOrNull { it.height } ?: 1080,
+                upright = held == 0,
+            )
+        }
+
+    private fun look(): Sight {
+        val light = light
+        val face = tracked.box?.takeIf { tracked.scene == Scene.PERSON || tracked.scene == Scene.GROUP }
+        val colour = lens?.colour
+        val gains = readback?.gains
+        val kelvin = if (colour == null || gains == null || Area.COLOUR in byUser) null else kelvinFrom(gains.red, gains.blue, colour)
+        val ev = trueBrightness()
+        return Sight(
+            seen = tracked,
+            box = tracked.box?.seenWhenHeld(held),
+            dark = isDark,
+            lighting = light?.let { nameLight(it, face, isDark, ev, kelvin, cast, Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) } ?: Lighting.NORMAL,
+            highlights = light?.highlights,
+            shadows = light?.shadows,
+            mean = light?.mean,
+            ev = ev,
+            kelvin = kelvin,
+            tilt = tilt,
+            tripod = tripod,
+            focusDioptres = readback?.focusDistance,
+            shutterNs = readback?.shutterNs,
+            zoom = zoom,
+        )
+    }
+
+    /** Thinks about three times a second, and less often when the phone is hot. */
+    private fun consultOften(on: Boolean) {
+        consulting?.cancel()
+        tipGate.clear()
+        tip = null
+        if (!on) return
+        consulting = owner.lifecycleScope.launch {
+            while (true) {
+                val gap = heat.analysisGapMs
+                delay(maxOf(300L, gap ?: 2000L))
+                if (camera == null || gap == null || busy || handsOff || kind.lapse) {
+                    tipGate.clear()
+                    tip = null
+                    continue
+                }
+                sight = look()
+                if (!settings.tips || testNoTips) {
+                    tip = null
+                    continue
+                }
+                val hand = byUser
+                val wanted = tips(sight, gear, setupNow(), hand).filter { it.key != "zoom" || !autoZoom }
+                tip = tipGate.update(wanted, SystemClock.elapsedRealtime())
+            }
+        }
+    }
+
+    private fun setupNow() = AssistantSetup(settings, ownShot, manualEv, if (autoZoom) null else zoom)
+
+    fun setTips(on: Boolean) {
+        settings = settings.copy(tips = on)
+        updateLevel()
+        tipGate.clear()
+        tip = null
+    }
+
+    /** Turns automatic capture on or off. */
+    fun captureByItself(on: Boolean) {
+        autoCapture = on && !isVideo
+        moment.reset()
+        waitingFor = ""
+    }
+
+    fun dismissTip() {
+        tipGate.close(SystemClock.elapsedRealtime())
+        tip = null
+    }
+
+    fun applyTip() {
+        val chosen = tip ?: return
+        if (busy) return
+        dismissTip()
+        if (chosen.backToAuto) returnToAuto() else chosen.apply?.let { apply("Tip", it()) }
+    }
+
+    fun apply(goal: Goal) = apply(goal.label, plan(goal, setupNow(), look(), gear))
+
+    fun apply(preset: Preset) = apply(preset.label, plan(preset, setupNow(), look(), gear))
+
+    private fun apply(name: String, outcome: Outcome) {
+        if (busy) return
+        val before = setupNow()
+        Log.i(TAG, "Applying $name: ${outcome.changed} skipped ${outcome.skipped}")
+        use(outcome.setup)
+        applied = Applied(name, outcome.changed, outcome.skipped, before)
+    }
+
+    /** Puts everything back as it was before the last recommendation. */
+    fun undo() {
+        val last = applied ?: return
+        if (busy) return
+        use(last.before)
+        applied = null
+        notice = Notice("Undone")
+    }
+
+    /** Hands exposure, colour, focus and zoom back to the app. */
+    fun returnToAuto() {
+        if (busy) return
+        use(AssistantSetup(settings.copy(whiteBalance = WhiteBalance.AUTO), ManualShot(), null, null))
+        applied = null
+        notice = Notice("Back to automatic")
+    }
+
+    private fun use(setup: AssistantSetup) {
+        val old = settings
+        val new = setup.settings.copy(front = old.front)
+        glide?.cancel()
+        val changesMode = new.mode != old.mode
+        if (changesMode) {
+            torch = false
+            autoCapture = false
+        }
+        settings = new
+        ownShot = setup.shot
+        sessionShot = setup.shot
+        presetZoom = setup.zoom
+        zoomByHand = false
+        autoZoom = setup.zoom == null && !isPro && !isVideo && extraLens == null
+        updateLevel()
+        val restart = changesMode || new.pro != old.pro || new.shape != old.shape || new.look != old.look ||
+            new.format != old.format || new.megapixels != old.megapixels || (isVideo && (new.video != old.video || new.sound != old.sound))
+        if (extraLens != null && setup.zoom != null) extraLens = null
+        checkApplied = true
+        if (changesMode) {
+            updateMics()
+            updateListening()
+            watchMotion()
+        }
+        if (restart) {
+            manualEv = setup.ev
+            boundSize = null
+            previewView.postDelayed({ sizeChanged() }, 80)
+            return
+        }
+        if (focusLocked) lockFocus(false)
+        restoreManualValues()
+        changeEv(setup.ev)
+        prepareLight()
+        setup.zoom?.let { glideTo(it.coerceIn(minZoom, maxOf(minZoom, maxZoom))) }
+            ?: if (autoZoom) zoomPolicy.reset() else glideTo(1f.coerceIn(minZoom, maxOf(minZoom, maxZoom)))
+        checkWhatWasApplied()
+    }
+
+    /** Compares what was asked with what the camera reports, and adds anything this lens refused. */
+    private fun checkWhatWasApplied() {
+        if (!checkApplied) return
+        checkApplied = false
+        if (byHand && shot.anyManualExposure && chosenExposure != null) confirmExposure("Exposure")
+        val last = applied ?: return
+        val got = video
+        val asked = settings.video
+        if (isVideo && (got.size != asked.size || got.fps != asked.fps)) {
+            applied = Applied(
+                last.name, last.changed,
+                last.skipped + "${asked.size.label} at ${asked.fps} FPS isn't available here, so it's ${got.size.label} at ${got.fps}", last.before,
+            )
         }
     }
 
@@ -1824,7 +2124,7 @@ class CameraController(
         val scene = SceneAnalyzer(
             mirrored = isFront,
             gapMs = { heat.analysisGapMs },
-            detectGapMs = { if (recorder.isRecording) 1000 else if (isVideo) 500 else 0 },
+            detectGapMs = { if (isVideo && tracker.following) 250 else if (recorder.isRecording) 1000 else if (isVideo) 500 else 0 },
             wantHistogram = { settings.histogram && settings.pro },
             wantTools = { liveTools.takeIf { isVideo && isPro && it.any && motionCrop == 1f } },
             uprightTurn = { active.cameraInfo.getSensorRotationDegrees(captureRotation) },
@@ -2052,6 +2352,10 @@ class CameraController(
         if (!handsOff && !(byHand && shot.anyManualExposure)) manualEv?.let { applyExposure(active, it) }
         showLiveValues()
         problem = null
+        presetZoom?.let { wanted ->
+            val range = active.cameraInfo.zoomState.value
+            applyZoom(wanted.coerceIn(range?.minZoomRatio ?: 1f, maxOf(range?.minZoomRatio ?: 1f, range?.maxZoomRatio ?: 1f)))
+        }
         zoomSource = active.cameraInfo.zoomState.also { it.observe(owner, zoomObserver) }
         stateSource = active.cameraInfo.cameraState.also { it.observe(owner, stateObserver) }
         val range = active.cameraInfo.zoomState.value
@@ -2125,6 +2429,10 @@ class CameraController(
     private fun forgetScene() {
         tracked = Tracked(Scene.OTHER, null, chosenByUser = false, isPoint = false)
         photoMode = PhotoMode.NORMAL
+        light = null
+        cast = null
+        chasing = false
+        moment.reset()
     }
 
     private fun stopObserving() {
@@ -2161,5 +2469,9 @@ class CameraController(
         /** Automated tests set this to act like a front camera without a flash. */
         @VisibleForTesting
         var testNoFlash = false
+
+        /** Keeps tips out of the way of tests about other things. */
+        @VisibleForTesting
+        var testNoTips = false
     }
 }

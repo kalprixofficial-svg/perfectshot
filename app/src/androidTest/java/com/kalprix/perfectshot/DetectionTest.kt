@@ -41,7 +41,11 @@ class DetectionTest {
         val seen = look("person.jpg")
         assertEquals(Scene.PERSON, seen.scene)
         // The face is near the top, slightly left of centre.
-        assertTrue("${seen.box}", seen.box!!.contains(0.44f, 0.22f))
+        val face = seen.box!!
+        assertTrue("$face", face.contains(0.44f, 0.22f))
+        // Focus goes to an eye, which sits in the middle part of the face.
+        val (x, y) = seen.eye!!
+        assertTrue("Eye at $x, $y in $face", face.contains(x, y) && y < face.top + face.height * 0.6f)
     }
 
     @Test

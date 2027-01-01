@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -231,8 +232,10 @@ fun NoticePill(text: String?, modifier: Modifier = Modifier) {
     }
 }
 
-fun sceneText(scene: Scene, mode: PhotoMode, dark: Boolean): String {
+fun sceneText(seen: Tracked, mode: PhotoMode, dark: Boolean): String {
+    val scene = seen.scene
     val extra = when {
+        seen.moving -> "Action"
         mode == PhotoMode.NIGHT -> "Night"
         mode == PhotoMode.HDR -> "HDR"
         dark -> "Low light"
@@ -251,6 +254,8 @@ fun SceneLabel(text: String, onLongPress: () -> Unit, modifier: Modifier = Modif
         // "Steady" means the phone rests on something firm, so slower shutters are possible.
         text = if (resting) "$text · Steady" else text,
         color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(CircleShape)
             .background(Glass)
@@ -307,6 +312,9 @@ fun SubjectOutline(tracked: Tracked) {
         corner(x1, y0, -arm, arm)
         corner(x0, y1, arm, -arm)
         corner(x1, y1, -arm, -arm)
+        tracked.eye?.takeIf { target != null }?.let { (x, y) ->
+            drawCircle(Accent, 5.dp.toPx(), Offset(x * size.width, y * size.height), style = Stroke(2.dp.toPx()))
+        }
     }
 }
 

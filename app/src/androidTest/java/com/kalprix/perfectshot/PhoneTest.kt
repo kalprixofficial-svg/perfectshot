@@ -38,6 +38,7 @@ abstract class PhoneTest {
         Configurator.getInstance().waitForIdleTimeout = 300
         SettingsStore.session = CameraSettings()
         CameraController.forgetManualValues()
+        CameraController.testNoTips = true
     }
 
     protected fun picture(name: String) {
