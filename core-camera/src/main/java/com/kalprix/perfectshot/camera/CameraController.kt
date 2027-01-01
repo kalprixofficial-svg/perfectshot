@@ -139,6 +139,9 @@ private const val MAX_PHOTOS_IN_PROGRESS = 3
 private const val SPECIAL_PHOTO_TIMEOUT_MS = 15_000L
 
 /** A one-line message for the screen. Each one is a new object, so repeats still show. */
+/** Turning the phone faster than this, in degrees a second, moves the whole picture. */
+private const val SWEEPING = 10.0
+
 class Notice(val text: String, val important: Boolean = false)
 
 /** A recommendation in use, with what came before it so that it can be undone. */
@@ -1270,7 +1273,7 @@ class CameraController(
         val now = SystemClock.elapsedRealtime()
         val raw = tracker.update(frame.detections, now, frame.fresh)
         // Sweeping the phone across a still scene makes everything seem to move.
-        val seen = if (raw.moving && motion.speed() > 0.3) raw.copy(moving = false) else raw
+        val seen = if (raw.moving && motion.speed() > SWEEPING) raw.copy(moving = false) else raw
         tracked = seen
         light = frame.light
         cast = frame.cast

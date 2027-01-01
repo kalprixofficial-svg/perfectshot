@@ -177,7 +177,7 @@ internal class Builder(start: Setup, private val sight: Sight, private val gear:
         val plan = planExposure(sight.ev, gear, idealNs, slowestNs, highestIso)
         val ns = plan?.second ?: shutterStops(gear.shutterNs).let { it[it.nearestIndex(idealNs)] }
         shot = shot.copy(iso = null, shutterNs = ns, exposureLock = false)
-        say("Shutter ${shutterText(ns)}: $why")
+        say("Shutter ${shutterText(ns)}: " + if (ns < idealNs * 0.77) "as slow as this bright light allows" else why)
         if (ns > idealNs * 1.3) skip("The ideal shutter is ${shutterText(idealNs)}, but there is too little light for it")
         else if ((plan?.first ?: 0) > highestIso) say("ISO rises to about ${plan?.first}, so expect some grain")
     }

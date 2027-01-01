@@ -159,10 +159,11 @@ class AssistantFlowTest : PhoneTest() {
             phone.pressBack()
             val end = System.currentTimeMillis() + 60_000
             while (count(photos) == before && System.currentTimeMillis() < end) Thread.sleep(300)
-            picture("47-auto-capture")
             assertEquals("No automatic photo", before + 1, count(photos))
             Thread.sleep(12_000)
             assertEquals("The same pose was taken again", before + 1, count(photos))
+            // Last, because the screenshot itself is counted as a picture.
+            picture("47-auto-capture")
         }
     }
 }

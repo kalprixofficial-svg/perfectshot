@@ -238,6 +238,7 @@ fun plan(preset: Preset, now: Setup, s: Sight, gear: Gear): Outcome = Builder(fr
             shutter(perSecond(25), perSecond(25), 6400, "gathers as much light as 24 FPS allows, without lamp flicker")
             look(Look(contrast = 5, shadows = 10), "Shadows lifted a little")
             say("Hold still or rest the phone: slow shutters show movement")
+            if (!s.dark && s.ev != null && s.ev > 7) skip("It is bright here, so ordinary video will look just as good")
         }
     }
 }.done()

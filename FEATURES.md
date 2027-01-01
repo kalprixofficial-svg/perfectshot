@@ -18,7 +18,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | A5 | Zoom buttons and pinch | Working | Shows only this phone's real lenses, plus digital steps up to twice the best lens |
 | A6 | Flash control | Working | Auto, on, off |
 | A7 | Gallery thumbnail | Working | Also finds the last shot after a restart |
-| A8 | Shortcuts | Partly working | Settings and Pro Mode; the AI Assistant comes in stage 4 |
+| A8 | Shortcuts | Working | Settings, AI Assistant and Pro Mode |
 | A9 | Quick exposure, focus, white balance | Working | Checked against what the camera reports |
 | A10 | Portrait and landscape layouts | Working | Buttons, panels and photos turn with the phone; the scene and mode labels stay put |
 
@@ -34,7 +34,7 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 
 | ID | Feature | Status | Notes |
 |---|---|---|---|
-| C1 | Auto Photo | Partly working | Recognises scenes and sets the camera; no auto-capture |
+| C1 | Auto Photo | Working | Recognises scenes, sets the camera, and can take the photo itself when the subject is still and eyes are open |
 | C2 | Pro / Manual | Working | Photos |
 | C3 | Portrait | Not started |  |
 | C4 | Night | Not started | The phone offers apps no maker's night mode, so the app will merge several photos itself (stage 5) |
@@ -71,8 +71,8 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | E4 | Focus lock | Working | Checked against the camera |
 | E5 | Macro focus | Working | Rear only |
 | E6 | Face detection | Working |  |
-| E7 | Eye detection | Not started |  |
-| E8 | Subject tracking | Partly working | Follows the subject; refocuses when it moves enough |
+| E7 | Eye detection | Working (software) | Focuses on the eye nearest the camera and marks it with a small circle; needs a fairly large face |
+| E8 | Subject tracking | Working | Follows the subject in photos, and in Professional and Cinematic video after you tap it |
 | E9 | Focus peaking | Working (software) | Red edges, two strengths; on screen only |
 
 ## F. White balance and colour
@@ -100,8 +100,8 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | G7 | Symmetry guide | Working |  |
 | G8 | Horizon level | Working |  |
 | G9 | Subject tracking frame | Working |  |
-| G10 | Composition suggestions | Not started |  |
-| G11 | Automatic framing | Partly working | Auto zoom frames the subject; no guidance |
+| G10 | Composition suggestions | Working (software) | Cut off, off balance, too much space above, too small, leaning, grid |
+| G11 | Automatic framing | Working (software) | An arrow shows which way to point; automatic zoom does the cropping |
 
 ## H. Image quality
 
@@ -183,18 +183,18 @@ Statuses: Not started / Partly working / Working / Working (software) / Unsuppor
 | ID | Feature | Status | Notes |
 |---|---|---|---|
 | N1 | Analyse the preview | Working |  |
-| N2 | Identify the scene | Partly working | Person, group, pet, food, document, landscape, product, low light; not architecture or action |
-| N3 | Detect lighting | Partly working | Dark, washed out and backlit; not mixed or golden hour |
+| N2 | Identify the scene | Working (software) | Person, group, pet, food, document, landscape, architecture, product, low light and action. Action is measured from real movement |
+| N3 | Detect lighting | Working (software) | Bright, even, low, from behind, mixed and golden. Mixed and golden light are best guesses |
 | N4 | Detect subjects and faces | Working |  |
-| N5 | Recommend ISO, shutter, WB | Not started |  |
-| N6 | Recommend focus | Not started |  |
-| N7 | Suggest lens and zoom | Partly working | Zooms by itself; gives no suggestion |
-| N8 | Composition suggestions | Not started |  |
-| N9 | Exposure warnings | Not started |  |
-| N10 | Cinematic video settings | Not started |  |
-| N11 | Recommend from intention | Not started |  |
-| N12 | Explain in one sentence | Not started |  |
-| N13 | One-tap presets | Not started |  |
+| N5 | Recommend ISO, shutter, WB | Working | Calculated from the measured light and this lens's limits |
+| N6 | Recommend focus | Working | Continuous or single, and a warning when too close |
+| N7 | Suggest lens and zoom | Working | This phone offers apps one rear lens, so it suggests digital steps up to 2x |
+| N8 | Composition suggestions | Working (software) | Same suggestions as G10 |
+| N9 | Exposure warnings | Working | Warns; with settings made by hand it offers Return to Auto instead of changing them |
+| N10 | Cinematic video settings | Working | Offers Cinematic in bright light and Low-Light Video in the dark |
+| N11 | Recommend from intention | Working (software) | Nine goals, as buttons or typed. Typing matches key words on the phone; it does not understand free speech |
+| N12 | Explain in one sentence | Working |  |
+| N13 | One-tap presets | Working | All twelve, with what changed, what was not possible, and Undo. Background blur waits for stage 6 |
 
 ## O. Settings
 

@@ -165,6 +165,8 @@ class SceneLogicTest {
         for (i in 0..20) assertNull(p.update(t, 1f, l, true, false, i * 100L))
         val q = ZoomPolicy(); q.update(tracked(Scene.OTHER, null), 1.8f, l, false, false, 0)
         assertEquals(1f, q.update(tracked(Scene.OTHER, null), 1.8f, l, false, false, 2100)!!, .001f)
+        val r = ZoomPolicy(); r.update(tracked(Scene.OTHER, null), 1.07f, l, false, false, 0)
+        assertEquals(1f, r.update(tracked(Scene.OTHER, null), 1.07f, l, false, false, 2100)!!, .001f)
     }
 
     @Test fun zoomSettlesInsteadOfHunting() {

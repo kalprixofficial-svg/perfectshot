@@ -76,7 +76,7 @@ class MomentPolicy {
     var waitingFor = ""
         private set
 
-    /** [handSpeed] is how fast the phone turns, in radians a second. Returns true to take the photo now. */
+    /** [handSpeed] is how fast the phone turns, in degrees a second. Returns true to take the photo now. */
     fun update(seen: Tracked, handSpeed: Double, now: Long): Boolean {
         val people = seen.scene == Scene.PERSON || seen.scene == Scene.GROUP
         val box = seen.box
@@ -84,7 +84,7 @@ class MomentPolicy {
             seen.scene == Scene.OTHER -> "a subject"
             !seen.scene.isView && box == null -> "a subject"
             box != null && box.cutOff() -> "the whole subject"
-            handSpeed > 0.12 -> "a still hand"
+            handSpeed > STILL_HAND -> "a still hand"
             seen.moving || seen.speed > 0.15f -> "the subject to settle"
             people && seen.faces.any { (it.eyesOpen ?: 1f) < 0.5f } -> "open eyes"
             else -> null
@@ -118,6 +118,9 @@ class MomentPolicy {
 
     companion object {
         const val GAP_MS = 4000L
+
+        /** A careful hand drifts a degree or two a second; faster than this starts to blur indoors. */
+        const val STILL_HAND = 5.0
     }
 }
 

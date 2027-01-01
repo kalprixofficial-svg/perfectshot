@@ -15,7 +15,7 @@ class MomentTest {
     )
 
     /** Feeds the same view from [from] to [to] and returns when photos were taken. */
-    private fun MomentPolicy.run(seen: Tracked, from: Long, to: Long, hand: Double = .02) =
+    private fun MomentPolicy.run(seen: Tracked, from: Long, to: Long, hand: Double = 2.0) =
         (from..to step 100).filter { update(seen, hand, it) }
 
     @Test
@@ -27,7 +27,7 @@ class MomentTest {
     @Test
     fun itWaitsForEyesHandsAndMovement() {
         assertEquals(emptyList<Long>(), MomentPolicy().run(face(open = .1f), 0, 9000))
-        assertEquals(emptyList<Long>(), MomentPolicy().run(face(), 0, 9000, hand = .5))
+        assertEquals(emptyList<Long>(), MomentPolicy().run(face(), 0, 9000, hand = 20.0))
         assertEquals(emptyList<Long>(), MomentPolicy().run(face(speed = .5f), 0, 9000))
         assertEquals(emptyList<Long>(), MomentPolicy().run(face(Box(0f, .3f, .2f, .5f)), 0, 9000))
         assertEquals(emptyList<Long>(), MomentPolicy().run(Tracked(Scene.OTHER, null, false, false), 0, 9000))

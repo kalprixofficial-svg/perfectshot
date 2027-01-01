@@ -128,7 +128,8 @@ class ZoomPolicy {
         val framed = if (box == null) null else frame(tracked.scene, box)
         // Zooming in makes dark pictures much noisier, so stay wide there.
         val wanted = limits.allow(if (framed == null || dark) 1f else zoom * framed)
-        if (abs(ln(wanted / zoom)) < ln(1.15f)) {
+        // With nothing to frame, go all the way back rather than stopping just short of the full view.
+        if (abs(ln(wanted / zoom)) < ln(if (framed == null) 1.02f else 1.15f)) {
             pending = 0f
             return null
         }
