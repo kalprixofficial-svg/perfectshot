@@ -4,6 +4,7 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
+import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.opengl.Matrix
@@ -15,18 +16,18 @@ import java.nio.FloatBuffer
 internal class GlProblem(message: String) : Exception(message)
 
 /** A small private workspace on the graphics chip. Use it only on the thread that made it. */
-internal class Gl {
+internal class Gl(version: Int = 2) {
     private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val config: EGLConfig
     private val context: EGLContext
     private val nowhere: EGLSurface
 
     init {
-        val version = IntArray(2)
-        if (!EGL14.eglInitialize(display, version, 0, version, 1)) throw GlProblem("Graphics could not start")
+        val number = IntArray(2)
+        if (!EGL14.eglInitialize(display, number, 0, number, 1)) throw GlProblem("Graphics could not start")
         val wanted = intArrayOf(
             EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_RENDERABLE_TYPE, if (version == 3) EGLExt.EGL_OPENGL_ES3_BIT_KHR else EGL14.EGL_OPENGL_ES2_BIT,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
             EGL14.EGL_NONE,
         )
@@ -35,7 +36,7 @@ internal class Gl {
         EGL14.eglChooseConfig(display, wanted, 0, found, 0, 1, count, 0)
         config = found[0] ?: throw GlProblem("No suitable graphics mode")
         context = EGL14.eglCreateContext(
-            display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0,
+            display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, version, EGL14.EGL_NONE), 0,
         )
         nowhere = EGL14.eglCreatePbufferSurface(
             display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0,

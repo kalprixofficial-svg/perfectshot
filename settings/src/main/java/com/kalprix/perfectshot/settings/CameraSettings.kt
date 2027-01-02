@@ -69,6 +69,12 @@ data class CameraSettings(
     val antiShake: Boolean = true,
     /** Shows one short suggestion at a time on the main screen. */
     val tips: Boolean = true,
+    /** Not remembered after the app closes: tomorrow's first photo shouldn't be a long exposure. */
+    val style: PhotoStyle = PhotoStyle.AUTO,
+    val longSeconds: Int = 4,
+    val longTrails: Boolean = false,
+    val noiseReduction: Strictness = Strictness.AUTO,
+    val sharpening: Strictness = Strictness.AUTO,
 )
 
 private val Context.store by preferencesDataStore("camera")
@@ -122,6 +128,10 @@ class SettingsStore(context: Context) {
                 ),
                 antiShake = saved[ANTI_SHAKE] ?: normal.antiShake,
                 tips = saved[TIPS] ?: normal.tips,
+                longSeconds = saved[LONG_SECONDS] ?: normal.longSeconds,
+                longTrails = saved[LONG_TRAILS] ?: normal.longTrails,
+                noiseReduction = saved.choice(NOISE, normal.noiseReduction),
+                sharpening = saved.choice(SHARPENING, normal.sharpening),
                 sound = SoundSettings(
                     mic = saved.choice(MIC, normal.sound.mic),
                     shape = saved.choice(SOUND_SHAPE, normal.sound.shape),
@@ -177,6 +187,10 @@ class SettingsStore(context: Context) {
                 it[LAPSE_SPEED] = settings.video.speed
                 it[ANTI_SHAKE] = settings.antiShake
                 it[TIPS] = settings.tips
+                it[LONG_SECONDS] = settings.longSeconds
+                it[LONG_TRAILS] = settings.longTrails
+                it[NOISE] = settings.noiseReduction.name
+                it[SHARPENING] = settings.sharpening.name
                 it[MIC] = settings.sound.mic.name
                 it[SOUND_SHAPE] = settings.sound.shape.name
                 it[WIND] = settings.sound.wind.name
@@ -232,6 +246,10 @@ class SettingsStore(context: Context) {
         private val LAPSE_SPEED = intPreferencesKey("lapse_speed")
         private val ANTI_SHAKE = booleanPreferencesKey("anti_shake")
         private val TIPS = booleanPreferencesKey("tips")
+        private val LONG_SECONDS = intPreferencesKey("long_seconds")
+        private val LONG_TRAILS = booleanPreferencesKey("long_trails")
+        private val NOISE = stringPreferencesKey("noise_reduction")
+        private val SHARPENING = stringPreferencesKey("sharpening")
         private val MIC = stringPreferencesKey("mic")
         private val SOUND_SHAPE = stringPreferencesKey("sound_shape")
         private val WIND = stringPreferencesKey("wind")

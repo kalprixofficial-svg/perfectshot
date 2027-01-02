@@ -83,6 +83,7 @@ fun ControlPanel(panel: Panel, camera: CameraController, modifier: Modifier = Mo
             Panel.VIDEO -> VideoPanel(camera)
             Panel.SOUND -> SoundPanel(camera)
             Panel.ASSIST -> AssistPanel(camera)
+            Panel.STYLE -> StylePanel(camera)
         }
     }
 }
@@ -309,6 +310,7 @@ private fun ShapePanel(camera: CameraController) {
         )
     }
 
+    if (camera.isPro) CameraProcessing(camera)
     if (!camera.isPro) GuidesPanel(camera) // Professional Mode has its own button for these.
 }
 

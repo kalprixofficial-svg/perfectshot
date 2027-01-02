@@ -1,6 +1,7 @@
 package com.kalprix.perfectshot.capability
 
 import com.kalprix.perfectshot.camera.ColourCalibration
+import com.kalprix.perfectshot.settings.Strictness
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -49,6 +50,9 @@ data class CameraCapabilities(
     val torchLevels: Int = 1,
     val noiseReduction: Int = 0,
     val sharpening: Int = 0,
+    /** Which strengths the camera offers apps. */
+    val noiseChoices: Set<Strictness> = setOf(Strictness.AUTO),
+    val sharpeningChoices: Set<Strictness> = setOf(Strictness.AUTO),
     val lensCorrection: Boolean = false,
     val faceDetection: Boolean = false,
     val colour: ColourCalibration? = null,

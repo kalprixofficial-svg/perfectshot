@@ -23,6 +23,7 @@ import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import com.kalprix.perfectshot.scene.sceneBrightness
+import com.kalprix.perfectshot.settings.Strictness
 import com.kalprix.perfectshot.settings.WhiteBalance
 import kotlin.math.hypot
 
@@ -70,6 +71,8 @@ class Readback(
     val frameNs: Long?,
     /** Time from the first row of the picture to the last. */
     val sweepNs: Long?,
+    val noiseReduction: Int? = null,
+    val sharpening: Int? = null,
 )
 
 @OptIn(ExperimentalCamera2Interop::class)
@@ -106,6 +109,8 @@ fun Preview.Builder.watchResults(onResult: (Readback) -> Unit): Preview.Builder 
                         electronic = result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE),
                         frameNs = result.get(CaptureResult.SENSOR_FRAME_DURATION),
                         sweepNs = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW),
+                        noiseReduction = result.get(CaptureResult.NOISE_REDUCTION_MODE),
+                        sharpening = result.get(CaptureResult.EDGE_MODE),
                     ),
                 )
             }
@@ -129,6 +134,14 @@ fun WhiteBalance.cameraMode(): Int = when (this) {
     WhiteBalance.FLUORESCENT -> CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT
 }
 
+/** The camera's number for it, the same for noise reduction and for sharpening. */
+fun Strictness.cameraMode(): Int? = when (this) {
+    Strictness.AUTO -> null
+    Strictness.OFF -> 0
+    Strictness.LOW -> 1
+    Strictness.HIGH -> 2
+}
+
 /** Everything the app asks of the camera directly. Null leaves that part to the camera. */
 class DirectRequest(
     val whiteBalance: WhiteBalance = WhiteBalance.AUTO,
@@ -141,6 +154,8 @@ class DirectRequest(
     /** Frames per second to hold, for video. */
     val fps: Int? = null,
     val optical: Boolean? = null,
+    val noiseReduction: Strictness = Strictness.AUTO,
+    val sharpening: Strictness = Strictness.AUTO,
 )
 
 /** Replaces whatever was asked before, so leaving something out hands it back to the camera. */
@@ -173,6 +188,8 @@ fun CameraControl.ask(want: DirectRequest) {
             if (it) CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF,
         )
     }
+    want.noiseReduction.cameraMode()?.let { set(CaptureRequest.NOISE_REDUCTION_MODE, it) }
+    want.sharpening.cameraMode()?.let { set(CaptureRequest.EDGE_MODE, it) }
     if (want.exposureLock) set(CaptureRequest.CONTROL_AE_LOCK, true)
     if (want.focusDistance != null) {
         set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)

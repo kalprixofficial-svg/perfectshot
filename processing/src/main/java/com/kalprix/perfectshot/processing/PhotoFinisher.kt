@@ -27,6 +27,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** A change to make to a photo before it is saved. [name] is written into the file, so its origin stays clear. */
+class Edit(val name: String, val change: (Bitmap) -> Unit)
+
 /** The saved photo, and what had to be left out if something went wrong. */
 class Finished(val uri: Uri?, val problem: String?)
 
@@ -41,9 +44,36 @@ class PhotoFinisher(context: Context) {
     fun newFile(stamp: String) = File(waiting, "PerfectShot_$stamp.jpg")
 
     /** Runs even if the screen closes meanwhile. [onDone] is called on the main thread. */
-    fun finish(source: File, look: Look, heic: Boolean, onDone: (Finished) -> Unit) {
+    fun finish(source: File, look: Look, heic: Boolean, edit: Edit? = null, onDone: (Finished) -> Unit) {
         background.launch {
-            val done = oneAtATime.withLock { withContext(Dispatchers.Default) { work(source, look, heic) } }
+            val done = oneAtATime.withLock { withContext(Dispatchers.Default) { work(source, look, heic, edit) } }
+            onDone(done)
+        }
+    }
+
+    /** Where photos that will become one are kept until they are merged. */
+    fun frameFile(stamp: String, number: Int) = File(File(context.cacheDir, "stack").apply { mkdirs() }, "$stamp-$number.jpg")
+
+    /** Merges [frames] into one photo and saves it. The frames are deleted afterwards. */
+    fun finishStack(frames: List<File>, stamp: String, look: Look, name: String, wish: ToneWish, onDone: (Finished) -> Unit) {
+        background.launch {
+            val done = oneAtATime.withLock {
+                withContext(Dispatchers.Default) {
+                    try {
+                        // Later photos are often shakier, as the hand tires, so only the first few are compared.
+                        val best = runCatching { PhotoStack.sharpest(frames.take(4)) }.getOrDefault(frames.first())
+                        val source = newFile(stamp)
+                        if (!best.renameTo(source)) best.copyTo(source, overwrite = true)
+                        val others = frames - best
+                        work(source, look, heic = false, Edit("$name, ${frames.size} photos merged") { PhotoStack.merge(it, others, wish) })
+                    } catch (e: Exception) {
+                        Log.e("PerfectShot", "Merging failed", e)
+                        Finished(null, null)
+                    } finally {
+                        frames.forEach(File::delete)
+                    }
+                }
+            }
             onDone(done)
         }
     }
@@ -59,17 +89,28 @@ class PhotoFinisher(context: Context) {
         }
     }
 
-    private fun work(source: File, look: Look, heic: Boolean): Finished {
+    private fun work(source: File, look: Look, heic: Boolean, edit: Edit? = null): Finished {
         val made = File(context.cacheDir, source.nameWithoutExtension + if (heic) ".heic" else "-look.jpg")
         try {
-            val photo = BitmapFactory.decodeFile(source.path, BitmapFactory.Options().apply { inMutable = true })
+            fun read() = BitmapFactory.decodeFile(source.path, BitmapFactory.Options().apply { inMutable = true })
                 ?: throw IOException("The photo could not be read")
+            var photo = read()
+            var problem: String? = null
+            if (edit != null) {
+                val went = runCatching { edit.change(photo) }.onFailure { Log.e("PerfectShot", "${edit.name} failed", it) }
+                if (went.isFailure) {
+                    // It may have been half done, so start again from the camera's own photo.
+                    photo.recycle()
+                    photo = read()
+                    problem = "Your phone couldn't merge the photos, so the best single one was saved"
+                }
+            }
             if (!look.untouched) PhotoLook.apply(photo, look)
-            if (heic) writeHeic(photo, source, made) else writeJpeg(photo, source, made)
+            if (heic) writeHeic(photo, source, made) else writeJpeg(photo, source, made, edit?.name.takeIf { problem == null })
             photo.recycle()
             val uri = addToGallery(made, heic, source.nameWithoutExtension) ?: throw IOException("The gallery refused the photo")
             source.delete()
-            return Finished(uri, null)
+            return Finished(uri, problem)
         } catch (e: Exception) {
             Log.e("PerfectShot", "Finishing failed", e)
         } catch (e: OutOfMemoryError) {
@@ -83,9 +124,9 @@ class PhotoFinisher(context: Context) {
         return Finished(plain, if (heic) "Saved as a plain JPEG instead" else "Saved without the look")
     }
 
-    private fun writeJpeg(photo: Bitmap, source: File, made: File) {
+    private fun writeJpeg(photo: Bitmap, source: File, made: File, note: String?) {
         made.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, 97, it) }
-        copyDetails(ExifInterface(source), ExifInterface(made), upright = false)
+        copyDetails(ExifInterface(source), ExifInterface(made), upright = false, note)
     }
 
     private fun writeHeic(photo: Bitmap, source: File, made: File) {
@@ -116,10 +157,11 @@ class PhotoFinisher(context: Context) {
         }
     }
 
-    private fun copyDetails(from: ExifInterface, to: ExifInterface, upright: Boolean) {
+    private fun copyDetails(from: ExifInterface, to: ExifInterface, upright: Boolean, note: String? = null) {
         for (tag in DETAILS) from.getAttribute(tag)?.let { to.setAttribute(tag, it) }
         if (upright) to.setAttribute(ExifInterface.TAG_ORIENTATION, "1")
         to.setAttribute(ExifInterface.TAG_SOFTWARE, "PerfectShot")
+        if (note != null) to.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, note)
         to.saveAttributes()
     }
 

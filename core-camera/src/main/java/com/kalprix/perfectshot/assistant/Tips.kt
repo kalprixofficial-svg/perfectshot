@@ -8,6 +8,7 @@ import com.kalprix.perfectshot.scene.ZoomPolicy
 import com.kalprix.perfectshot.scene.isView
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.GridStyle
+import com.kalprix.perfectshot.settings.PhotoStyle
 import com.kalprix.perfectshot.settings.VideoKind
 import com.kalprix.perfectshot.settings.WhiteBalance
 import kotlin.math.abs
@@ -114,6 +115,15 @@ fun tips(s: Sight, gear: Gear, now: Setup, byHand: Set<Area>): List<Tip> = build
     if (!isVideo && s.box != null && !s.seen.isPoint && !s.dark) {
         ZoomPolicy.frame(scene, s.box)?.let { gear.zoom.allow(s.zoom * it) }?.takeIf { it > s.zoom * 1.35f }?.let { best ->
             change("zoom", "${zoomLabel(best)} would fill the picture better", Area.ZOOM) { zoom(best, "fills the picture") }
+        }
+    }
+    if (!isVideo && !settings.pro && settings.style == PhotoStyle.AUTO) {
+        fun style(key: String, text: String, style: PhotoStyle) =
+            add(Tip(key, text) { build().apply { settings("${style.label} mode") { it.copy(style = style) } }.done() })
+        if (s.dark && !s.seen.moving && gear.manualExposure) {
+            style("night", "It's dark. Night mode merges several photos for a clearer one", PhotoStyle.NIGHT)
+        } else if (highlights > 0.06f && (s.shadows ?: 0f) > 0.2f && !s.seen.moving) {
+            style("hdr", "Very bright and very dark areas. HDR keeps detail in both", PhotoStyle.HDR)
         }
     }
     if (!isVideo && s.dark && !s.tripod && scene != Scene.PERSON && scene != Scene.GROUP) {

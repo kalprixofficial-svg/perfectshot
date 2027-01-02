@@ -23,6 +23,8 @@ import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import com.kalprix.perfectshot.camera.ColourCalibration
+import com.kalprix.perfectshot.camera.cameraMode
+import com.kalprix.perfectshot.settings.Strictness
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -159,6 +161,9 @@ class CapabilityReader(context: Context) {
             torchLevels = if (Build.VERSION.SDK_INT >= 33) c.get(C.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1 else 1,
             noiseReduction = c.get(C.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)?.size ?: 0,
             sharpening = c.get(C.EDGE_AVAILABLE_EDGE_MODES)?.size ?: 0,
+            // Both lists use the same numbers: 0 off, 1 fast, 2 high quality.
+            noiseChoices = strengths(c.get(C.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)),
+            sharpeningChoices = strengths(c.get(C.EDGE_AVAILABLE_EDGE_MODES)),
             lensCorrection = Build.VERSION.SDK_INT >= 28 &&
                 c.get(C.DISTORTION_CORRECTION_AVAILABLE_MODES)?.any { it != M.DISTORTION_CORRECTION_MODE_OFF } == true,
             faceDetection = c.get(C.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)
@@ -312,3 +317,6 @@ class CapabilityReader(context: Context) {
         }.distinct()
     }
 }
+
+private fun strengths(modes: IntArray?): Set<Strictness> =
+    Strictness.entries.filter { it == Strictness.AUTO || it.cameraMode() in (modes ?: IntArray(0)).toList() }.toSet()

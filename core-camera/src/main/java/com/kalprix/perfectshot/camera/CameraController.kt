@@ -68,7 +68,14 @@ import com.kalprix.perfectshot.capability.PhotoSize
 import com.kalprix.perfectshot.scene.LightMap
 import com.kalprix.perfectshot.processing.LiveEffect
 import com.kalprix.perfectshot.processing.LiveTools
+import com.kalprix.perfectshot.processing.Edit
+import com.kalprix.perfectshot.processing.LongStack
 import com.kalprix.perfectshot.processing.PhotoFinisher
+import com.kalprix.perfectshot.processing.ToneWish
+import com.kalprix.perfectshot.processing.planStack
+import com.kalprix.perfectshot.assistant.planExposure
+import com.kalprix.perfectshot.settings.PhotoStyle
+import com.kalprix.perfectshot.settings.Strictness
 import com.kalprix.perfectshot.assistant.Area
 import com.kalprix.perfectshot.assistant.Gear
 import com.kalprix.perfectshot.assistant.Goal
@@ -119,6 +126,7 @@ import com.kalprix.perfectshot.video.VideoOffer
 import com.kalprix.perfectshot.video.VideoRecorder
 import com.kalprix.perfectshot.video.bitRate
 import com.kalprix.perfectshot.video.secondsLeft
+import java.io.File
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -126,7 +134,11 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -136,6 +148,9 @@ private const val CALM_SPEED = 1.5
 private const val TRIPOD_LONGEST_NS = 1_000_000_000L
 private const val FILM_SHUTTER_NS = 1_000_000_000L / 48
 private const val MAX_PHOTOS_IN_PROGRESS = 3
+
+/** More than this in one burst is nearly always a finger left on the button. */
+private const val BURST_MOST = 60
 private const val SPECIAL_PHOTO_TIMEOUT_MS = 15_000L
 
 /** A one-line message for the screen. Each one is a new object, so repeats still show. */
@@ -614,7 +629,8 @@ class CameraController(
 
     /** True while a photo or recording is under way that a camera change would ruin. */
     private val busy: Boolean
-        get() = exposing || specialPhoto?.isActive == true || redEyePhoto?.isActive == true || calmPhoto?.isActive == true || recorder.isRecording
+        get() = exposing || specialPhoto?.isActive == true || redEyePhoto?.isActive == true || calmPhoto?.isActive == true ||
+            merging?.isActive == true || longLeft != null || burst?.isActive == true || recorder.isRecording
 
     fun flip() {
         if (!canFlip || busy) return
@@ -841,6 +857,41 @@ class CameraController(
     }
 
     /** Exposure compensation does nothing once both ISO and shutter are set by hand. */
+    /** The kind of photo in use. Professional Mode and video have their own ways. */
+    val style: PhotoStyle get() = if (isPro || isVideo) PhotoStyle.AUTO else settings.style
+
+    fun setStyle(style: PhotoStyle) {
+        if (busy || style == settings.style) return
+        settings = settings.copy(style = style)
+        autoZoom = style != PhotoStyle.MACRO && extraLens == null
+        zoomByHand = false
+        presetZoom = if (style == PhotoStyle.MACRO) 2f else null
+        bind()
+    }
+
+    fun setLong(seconds: Int = settings.longSeconds, trails: Boolean = settings.longTrails) {
+        if (!busy) settings = settings.copy(longSeconds = seconds, longTrails = trails)
+    }
+
+    /** How near the lens is focused, for Macro. Null when the phone doesn't say. */
+    var focusedCm by mutableStateOf<Int?>(null)
+        private set
+
+    val noiseChoices: Set<Strictness> get() = lens?.noiseChoices ?: setOf(Strictness.AUTO)
+    val sharpeningChoices: Set<Strictness> get() = lens?.sharpeningChoices ?: setOf(Strictness.AUTO)
+
+    fun setNoiseReduction(how: Strictness) {
+        settings = settings.copy(noiseReduction = how)
+        askCamera()
+        how.cameraMode()?.let { wanted -> confirm("Noise reduction") { it.noiseReduction?.equals(wanted) } }
+    }
+
+    fun setSharpening(how: Strictness) {
+        settings = settings.copy(sharpening = how)
+        askCamera()
+        how.cameraMode()?.let { wanted -> confirm("Sharpening") { it.sharpening?.equals(wanted) } }
+    }
+
     val evWorks: Boolean get() = evRange.endInclusive > evRange.start && !handsOff && !(byHand && (shot.fullyManual || shot.exposureLock))
 
     val canSetExposure: Boolean get() = !handsOff && lens.let { it != null && it.manualSensor && it.iso != null && it.shutterNs != null }
@@ -976,7 +1027,10 @@ class CameraController(
         val preset = settings.whiteBalance.takeIf(::offers) ?: WhiteBalance.AUTO
         if (!byHand) {
             active.cameraControl.ask(
-                DirectRequest(whiteBalance = preset, exposure = still, fps = videoFps(), optical = videoOptical()),
+                DirectRequest(
+                    whiteBalance = preset, exposure = still, fps = videoFps(), optical = videoOptical(),
+                    macroFocus = style == PhotoStyle.MACRO && offers(FocusWay.MACRO),
+                ),
             )
             return
         }
@@ -998,6 +1052,8 @@ class CameraController(
                 macroFocus = shot.focusWay == FocusWay.MACRO && offers(FocusWay.MACRO),
                 fps = videoFps(),
                 optical = videoOptical(),
+                noiseReduction = settings.noiseReduction.takeIf { isPro && !isVideo && it in noiseChoices } ?: Strictness.AUTO,
+                sharpening = settings.sharpening.takeIf { isPro && !isVideo && it in sharpeningChoices } ?: Strictness.AUTO,
             ),
         )
     }
@@ -1037,7 +1093,7 @@ class CameraController(
     }
 
     /** The look in use: Simple Mode always gives the camera's own picture. */
-    private val look: Look get() = if (isPro && looksWork) settings.look else Look()
+    private val look: Look get() = if (!looksWork) Look() else if (isPro) settings.look else style.look
 
     /** Drawing every frame costs a lot, so video only does it once a look or steadying asks for it. */
     private var drawing = false
@@ -1069,7 +1125,7 @@ class CameraController(
 
     private fun showLook() {
         // In video the file gets whatever is drawn here, so the tools go on a separate layer instead.
-        LiveEffect.show(look, if (isVideo) LiveTools() else liveTools)
+        LiveEffect.show(look, if (isVideo || !isPro) LiveTools() else liveTools)
         if (!isVideo || !liveTools.any) toolMask = null
         if (!settings.histogram) histogram = null
     }
@@ -1285,8 +1341,8 @@ class CameraController(
         photoMode = choosePhotoMode(
             seen.scene, isDark, frame.light,
             flashForcedOn = settings.flash == FlashChoice.ON,
-            hasNight = hasNight && !userChose,
-            hasHdr = hasHdr && !userChose,
+            hasNight = hasNight && !userChose && style == PhotoStyle.AUTO,
+            hasHdr = hasHdr && !userChose && style == PhotoStyle.AUTO,
         )
 
         if (isPro) photoMode = PhotoMode.NORMAL
@@ -1412,6 +1468,7 @@ class CameraController(
                     continue
                 }
                 sight = look()
+                focusedCm = readback?.focusDistance?.takeIf { style == PhotoStyle.MACRO && it > 0.5f }?.let { (100 / it).roundToInt() }
                 if (!settings.tips || testNoTips) {
                     tip = null
                     continue
@@ -1496,7 +1553,7 @@ class CameraController(
         zoomByHand = false
         autoZoom = setup.zoom == null && !isPro && !isVideo && extraLens == null
         updateLevel()
-        val restart = changesMode || new.pro != old.pro || new.shape != old.shape || new.look != old.look ||
+        val restart = changesMode || new.pro != old.pro || new.shape != old.shape || new.look != old.look || new.style != old.style ||
             new.format != old.format || new.megapixels != old.megapixels || (isVideo && (new.video != old.video || new.sound != old.sound))
         if (extraLens != null && setup.zoom != null) extraLens = null
         checkApplied = true
@@ -1601,6 +1658,16 @@ class CameraController(
             return
         }
         if (photosInProgress >= MAX_PHOTOS_IN_PROGRESS) return
+        if (merges || style == PhotoStyle.LONG) {
+            if (photosInProgress > 0) return
+            val vendor = if (style == PhotoStyle.NIGHT) PhotoMode.NIGHT else PhotoMode.HDR
+            when {
+                style == PhotoStyle.LONG -> takeLong(onShutter)
+                if (style == PhotoStyle.NIGHT) hasNight else hasHdr -> takeSpecialPhoto(vendor, onShutter)
+                else -> takeMerged(onShutter)
+            }
+            return
+        }
         val mode = photoMode
         val flashWillFire = settings.flash == FlashChoice.ON || (settings.flash == FlashChoice.AUTO && isDark)
         if (settings.redEye && hasFlash && flashWillFire && !(isPro && shot.held) && !torch && photosInProgress == 0) {
@@ -1610,6 +1677,219 @@ class CameraController(
         } else {
             whenCalm { takeNow(onShutter) }
         }
+    }
+
+    private val merges: Boolean get() = style == PhotoStyle.NIGHT || style == PhotoStyle.HDR
+
+    private var merging: Job? = null
+    private var burst: Job? = null
+    private var endLong = false
+    private var endBurst = false
+
+    /** Seconds left of a long exposure, or null when none is running. */
+    var longLeft by mutableStateOf<Int?>(null)
+        private set
+    /** Photos taken in the burst under way, or 0. */
+    var burstCount by mutableIntStateOf(0)
+        private set
+
+    /** Takes one photo into a private file. False if the camera failed or went away. */
+    private suspend fun shootInto(file: File, onStarted: () -> Unit = {}): Boolean = suspendCancellableCoroutine { waiting ->
+        val capture = imageCapture
+        if (capture == null) {
+            waiting.resume(false)
+            return@suspendCancellableCoroutine
+        }
+        capture.takePicture(
+            ImageCapture.OutputFileOptions.Builder(file).build(), mainExecutor,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onCaptureStarted() = onStarted()
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    if (waiting.isActive) waiting.resume(true)
+                }
+                override fun onError(exception: ImageCaptureException) {
+                    Log.e(TAG, "A photo for merging failed", exception)
+                    if (waiting.isActive) waiting.resume(false)
+                }
+            },
+        )
+    }
+
+    /** The exposure an ordinary photo would get, leaving out what the app holds back for bright skies. */
+    private fun neutralExposure(): Pair<Int, Long>? {
+        val iso = readback?.iso ?: return null
+        val ns = readback?.shutterNs ?: return null
+        val state = camera?.cameraInfo?.exposureState
+        val held = if (manualEv != null || state == null) 0f else state.exposureCompensationIndex * state.exposureCompensationStep.toFloat()
+        return iso to (ns / 2.0.pow(held.toDouble())).toLong()
+    }
+
+    /** Night and HDR: several photos in a row, lined up and merged afterwards. */
+    private fun takeMerged(onShutter: () -> Unit) {
+        val night = style == PhotoStyle.NIGHT
+        val name = style.label
+        val light = light
+        val people = tracked.moving || tracked.scene in setOf(Scene.PERSON, Scene.GROUP, Scene.PET)
+        val isoRange = lens?.iso
+        val times = lens?.shutterNs
+        val metered = neutralExposure()
+        val highlights = light?.highlights ?: 0f
+        val under = if (night) 0f else (1f + highlights * 7).coerceAtMost(2.3f)
+        val frames = if (!night) 5 else if (tripod) 6 else 8
+        val plan = if (!canSetExposure || isoRange == null || times == null || metered == null) null else {
+            val slowest = when {
+                !night -> 20_000_000L
+                tripod && !people -> 500_000_000L
+                people -> 40_000_000L
+                else -> 83_000_000L
+            }
+            planStack(metered.first, metered.second, isoRange, times, under, slowest, frames)
+        }
+        Log.i(TAG, "Merging for $name: metered $metered, $plan")
+        photosInProgress++
+        exposing = true
+        notice = Notice("Hold still")
+        merging = owner.lifecycleScope.launch {
+            val stamp = PhotoStore.newStamp()
+            val files = mutableListOf<File>()
+            var stops = plan?.stopsUnder ?: 0f
+            try {
+                imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+                if (plan != null) {
+                    askCamera(still = plan.iso to plan.ns)
+                } else if (!night) {
+                    // Without direct control, ask the camera's own metering for less light and let it settle.
+                    camera?.let { applyExposure(it, -1.3f) }
+                    delay(700)
+                    stops = 1.3f
+                }
+                for (i in 0 until frames) {
+                    val file = finisher.frameFile(stamp, i)
+                    val good = withTimeoutOrNull(8000) { shootInto(file) { if (i == 0) onShutter() } } == true
+                    if (good) files += file else {
+                        file.delete()
+                        break
+                    }
+                }
+            } finally {
+                exposing = false
+                if (camera != null) {
+                    askCamera()
+                    prepareLight()
+                    if (plan == null && !night) camera?.let { applyExposure(it, manualEv ?: 0f) }
+                }
+            }
+            if (files.isEmpty()) {
+                photosInProgress--
+                notice = Notice("That photo didn't work. Try again.")
+                return@launch
+            }
+            notice = Notice("Merging ${files.size} photos. You can move now.")
+            finisher.finishStack(files, stamp, look, name, ToneWish(stops, lift = night)) { done ->
+                photosInProgress--
+                done.uri?.let { lastPhoto = it }
+                notice = Notice(done.problem ?: if (done.uri == null) "Couldn't save. Is your storage full?" else "$name photo saved to gallery")
+            }
+        }
+    }
+
+    /** One real exposure when the light allows it, and otherwise many photos added up. */
+    private fun takeLong(onShutter: () -> Unit) {
+        val seconds = settings.longSeconds
+        val total = seconds * 1_000_000_000L
+        val gear = gear
+        val ev = trueBrightness()
+        val single = planExposure(ev, gear, total, total, gear.iso?.first ?: 100)
+        if (single != null && single.second >= total * 0.7 && !settings.longTrails) {
+            takeNow(onShutter, still = single)
+            return
+        }
+        val each = planExposure(ev, gear, minOf(500_000_000L, total / 2), 1_000_000_000L, gear.iso?.first ?: 100)
+        Log.i(TAG, "Long exposure: $seconds s, each photo $each")
+        photosInProgress++
+        exposing = true
+        endLong = false
+        longLeft = seconds
+        if (!tripod) notice = Notice("Rest the phone on something firm, or everything will blur", important = true)
+        owner.lifecycleScope.launch {
+            val stamp = PhotoStore.newStamp()
+            val stack = LongStack(settings.longTrails)
+            val first = finisher.newFile(stamp)
+            var count = 0
+            try {
+                imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+                if (each != null) askCamera(still = each)
+                val began = SystemClock.elapsedRealtime()
+                while (!endLong && SystemClock.elapsedRealtime() - began < seconds * 1000L) {
+                    val file = if (count == 0) first else finisher.frameFile(stamp, count)
+                    val good = withTimeoutOrNull(8000) { shootInto(file) { if (count == 0) onShutter() } } == true
+                    if (!good) {
+                        file.delete()
+                        break
+                    }
+                    stack.add(file, keep = count == 0)
+                    count++
+                    longLeft = (seconds - (SystemClock.elapsedRealtime() - began) / 1000).toInt().coerceAtLeast(0)
+                    while (stack.waiting > 2) delay(20)
+                }
+            } finally {
+                exposing = false
+                longLeft = null
+                if (camera != null) {
+                    askCamera()
+                    prepareLight()
+                }
+            }
+            if (count == 0) {
+                stack.close()
+                photosInProgress--
+                notice = Notice("That photo didn't work. Try again.")
+                return@launch
+            }
+            notice = Notice("Merging $count photos")
+            finisher.finish(first, look, heic = false, Edit("Long Exposure, $count photos merged", stack::finish)) { done ->
+                stack.close()
+                photosInProgress--
+                done.uri?.let { lastPhoto = it }
+                notice = Notice(done.problem ?: if (done.uri == null) "Couldn't save. Is your storage full?" else "Long exposure of $count photos saved")
+            }
+        }
+    }
+
+    /** Ends a long exposure early and keeps what it has. */
+    fun finishLong() {
+        endLong = true
+    }
+
+    /** True when holding the shutter takes one photo after another. */
+    val canBurst: Boolean get() = !isVideo && !merges && style != PhotoStyle.LONG && !(isPro && (shot.held || format != PhotoFormat.JPEG))
+
+    /** Takes photos until [stopBurst], as fast as the camera can. */
+    fun startBurst(onShutter: () -> Unit) {
+        if (busy || !canBurst || imageCapture == null || photosInProgress > 0) return
+        burstCount = 0
+        endBurst = false
+        burst = owner.lifecycleScope.launch {
+            val began = SystemClock.elapsedRealtime()
+            var failed = false
+            while (!endBurst && !failed && burstCount < BURST_MOST && PhotoStore.freeBytes() > PHOTO_SPACE_BYTES) {
+                // Looks are added afterwards; don't let too many wait for that.
+                while (photosInProgress >= 6) delay(30)
+                val caught = CompletableDeferred<Boolean>()
+                takeNow(onShutter, onCaught = { caught.complete(it) }, quiet = true)
+                if (withTimeoutOrNull(8000) { caught.await() } == true) burstCount++ else failed = true
+            }
+            Log.i(TAG, "Burst: $burstCount photos in ${SystemClock.elapsedRealtime() - began} ms")
+        }
+        burst?.invokeOnCompletion {
+            val taken = burstCount
+            burstCount = 0
+            if (taken > 0 && !released) mainExecutor.execute { notice = Notice("$taken photos saved to gallery") }
+        }
+    }
+
+    fun stopBurst() {
+        endBurst = true
     }
 
     /** With a slow shutter, waits up to a third of a second for the hand to be stiller. */
@@ -1848,9 +2128,16 @@ class CameraController(
         }
     }
 
-    private fun takeNow(onShutter: () -> Unit, onDone: () -> Unit = {}) {
+    /**
+     * [still] is an exposure for this photo alone. [onCaught] is called as soon as the camera is free
+     * for the next photo, and [quiet] leaves out the message about saving.
+     */
+    private fun takeNow(
+        onShutter: () -> Unit, still: Pair<Int, Long>? = null, quiet: Boolean = false, onCaught: (Boolean) -> Unit = {}, onDone: () -> Unit = {},
+    ) {
         val capture = imageCapture
         if (capture == null) {
+            onCaught(false)
             onDone()
             return
         }
@@ -1869,13 +2156,20 @@ class CameraController(
             null
         }
         if (rested != null) Log.i(TAG, "On a tripod: $rested instead of ${back?.iso} ${back?.shutterNs}")
-        val slow = rested ?: chosenExposure?.takeIf { isPro && shot.held && it.second > PREVIEW_LONGEST_NS }
+        // Action freezes movement as far as the light allows; the live picture stays automatic.
+        val fast = if (style != PhotoStyle.ACTION || !canSetExposure || torch) null else {
+            planExposure(trueBrightness()?.minus(manualEv ?: 0f), gear, 1_000_000L, 4_000_000L, 3200)?.also { capture.flashMode = ImageCapture.FLASH_MODE_OFF }
+        }
+        if (still != null) capture.flashMode = ImageCapture.FLASH_MODE_OFF
+        val special = still ?: fast ?: rested
+        if (fast != null) Log.i(TAG, "Action: $fast instead of ${back?.iso} ${back?.shutterNs}")
+        val slow = special ?: chosenExposure?.takeIf { isPro && shot.held && it.second > PREVIEW_LONGEST_NS }
         if (slow != null) {
             exposing = true
             val seconds = slow.second / 1e9
             // The camera starts a fresh exposure, so the wait can be about twice the shutter time.
             if (seconds >= 1) notice = Notice("Keep still, up to ${(seconds * 2 + 1).roundToInt()} seconds")
-            askCamera(stillShutter = true, still = rested)
+            askCamera(stillShutter = true, still = special)
         }
         val format = format
         val look = look
@@ -1889,13 +2183,14 @@ class CameraController(
             if (slow != null) {
                 exposing = false
                 askCamera()
+                if (special != null) prepareLight()
             }
         }
 
         fun finish(uri: Uri?, message: String) {
             photosInProgress--
             if (uri != null) lastPhoto = uri
-            notice = Notice(message)
+            if (!quiet || uri == null) notice = Notice(message)
             onDone()
         }
 
@@ -1910,6 +2205,7 @@ class CameraController(
                 if (!raw || format == PhotoFormat.RAW) shown = output.savedUri
                 if (--filesLeft > 0) return
                 shutterClosed()
+                onCaught(true)
                 if (rough == null) {
                     finish(shown, good)
                     return
@@ -1924,6 +2220,7 @@ class CameraController(
                 if (filesLeft <= 0) return
                 filesLeft = 0
                 shutterClosed()
+                onCaught(false)
                 rough?.delete()
                 finish(
                     null,
@@ -2092,6 +2389,9 @@ class CameraController(
                     PhotoFormat.RAW -> captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW)
                     PhotoFormat.RAW_JPEG -> captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
                 }
+            } else if (style == PhotoStyle.ACTION || merges || style == PhotoStyle.LONG) {
+                // Several photos in a row, or one at the right instant: no measuring again before each.
+                captureBuilder.setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setJpegQuality(97)
             } else {
                 captureBuilder.setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             }
@@ -2101,7 +2401,7 @@ class CameraController(
         preview.setSurfaceProvider(previewView.surfaceProvider)
 
         val useCases = group().addUseCase(preview).addUseCase(capture)
-        if (isPro && looksWork) {
+        if (looksWork && (isPro || !look.untouched)) {
             showLook()
             useCases.addEffect(newEffect(video = false))
         }

@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kalprix.perfectshot.R
 import com.kalprix.perfectshot.camera.CameraController
 import com.kalprix.perfectshot.camera.zoomLabel
+import com.kalprix.perfectshot.scene.Scene
 import com.kalprix.perfectshot.settings.CameraMode
 import com.kalprix.perfectshot.settings.CameraSettings
 import com.kalprix.perfectshot.settings.ColourProfile
@@ -75,6 +76,7 @@ import com.kalprix.perfectshot.settings.GridStyle
 import com.kalprix.perfectshot.settings.Peaking
 import com.kalprix.perfectshot.settings.PhotoFormat
 import com.kalprix.perfectshot.settings.PhotoShape
+import com.kalprix.perfectshot.settings.PhotoStyle
 import com.kalprix.perfectshot.settings.SettingsStore
 import com.kalprix.perfectshot.settings.VideoKind
 import com.kalprix.perfectshot.settings.WhiteBalance
@@ -88,7 +90,7 @@ private const val DIM_AFTER_MS = 20_000L
 /** A tap on the preview. A new object per tap, so tapping the same spot restarts the ring. */
 private class FocusTap(val position: Offset)
 
-enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK, VIDEO, SOUND, ASSIST }
+enum class Panel { FLASH, EXPOSURE, FOCUS, COLOUR, SHAPE, ISO, SHUTTER, PRO_FOCUS, PRO_WB, METER, GUIDES, LOOK, VIDEO, SOUND, ASSIST, STYLE }
 
 @Composable
 fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport: () -> Unit) {
@@ -259,7 +261,9 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                         ProToolsRow(camera, panel, turn, open)
                     }
                 } else {
-                    QuickRow(camera, panel, turn, open)
+                    CompositionLocalProvider(LocalQuickWidth provides if (camera.isVideo) 66.dp else 60.dp) {
+                        QuickRow(camera, panel, turn, open)
+                    }
                 }
                 // Keeps its place while recording, so that no button jumps.
                 if (recording != null) {
@@ -283,11 +287,17 @@ fun CameraScreen(saved: CameraSettings, onOpenSettings: () -> Unit, onOpenReport
                 LastPhoto(camera.lastPhoto, turn, onOpen = { openPhoto(context, it) })
                 ShutterButton(
                     video = camera.isVideo,
-                    recording = recording != null,
+                    recording = recording != null || camera.longLeft != null,
                     saving = camera.photosInProgress > 0,
+                    onHold = {
+                        panel = null
+                        camera.startBurst { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    }.takeIf { camera.canBurst && recording == null },
+                    onRelease = camera::stopBurst,
                     onClick = {
                         panel = null
                         when {
+                            camera.longLeft != null -> camera.finishLong()
                             !camera.isVideo -> shoot()
                             recording == null && !camera.video.kind.silent && !camera.hasSoundPermission() && !silentVideoChosen -> askForSound = true
                             else -> camera.toggleRecording()
@@ -385,7 +395,15 @@ private fun TopBar(
                 text = if (camera.isVideo) {
                     "${camera.video.kind.label.replace("Standard", "Video")} · ${timeText(camera.videoSecondsLeft)} left"
                 } else {
-                    sceneText(camera.tracked, camera.photoMode, camera.isDark)
+                    val scene = sceneText(camera.tracked, camera.photoMode, camera.isDark)
+                    when {
+                        camera.longLeft != null -> "${camera.longLeft} s left"
+                        camera.burstCount > 0 -> "Burst ${camera.burstCount}"
+                        camera.style == PhotoStyle.AUTO -> scene
+                        camera.style == PhotoStyle.MACRO && camera.focusedCm != null -> "Macro · about ${camera.focusedCm} cm"
+                        camera.tracked.scene == Scene.OTHER -> camera.style.label
+                        else -> "${camera.style.label} · $scene"
+                    }
                 },
                 onLongPress = onOpenReport,
                 modifier = Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
@@ -524,7 +542,14 @@ private fun ZoomRow(camera: CameraController, turn: Float) {
 @Composable
 private fun QuickRow(camera: CameraController, open: Panel?, turn: Float, onOpen: (Panel) -> Unit) {
     val settings = camera.settings
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(if (camera.isVideo) 6.dp else 4.dp)) {
+        if (!camera.isVideo) QuickButton(
+            "Photo style",
+            R.drawable.ic_modes,
+            settings.style.label.substringBefore(' '),
+            active = open == Panel.STYLE || settings.style != PhotoStyle.AUTO,
+            turn = turn,
+        ) { onOpen(Panel.STYLE) }
         val flashOff = !camera.torch && (settings.flash == FlashChoice.OFF || camera.isVideo)
         QuickButton(
             "Flash",

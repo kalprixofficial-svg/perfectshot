@@ -1,5 +1,7 @@
 package com.kalprix.perfectshot.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.rememberUpdatedState
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -80,19 +82,38 @@ import kotlin.math.roundToInt
 val RecordRed = Color(0xFFFF4B3E)
 
 @Composable
-fun ShutterButton(video: Boolean, recording: Boolean, saving: Boolean, onClick: () -> Unit) {
+fun ShutterButton(
+    video: Boolean, recording: Boolean, saving: Boolean,
+    /** Called when the button is held, or null when holding does nothing special. */
+    onHold: (() -> Unit)? = null, onRelease: () -> Unit = {}, onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val name = when {
-        recording -> "Stop recording"
+        recording -> if (video) "Stop recording" else "Finish photo"
         video -> "Record video"
         else -> "Take photo"
+    }
+    var held by remember { mutableStateOf(false) }
+    val hold by rememberUpdatedState(onHold)
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            held = false
+            delay(450)
+            hold?.let {
+                held = true
+                it()
+            }
+        } else if (held) {
+            onRelease()
+        }
     }
     Box(
         modifier = Modifier
             .size(84.dp)
             .clip(CircleShape)
-            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+            // Letting go after a burst must not take one more photo.
+            .clickable(interaction, indication = null, role = Role.Button, onClick = { if (held) held = false else onClick() })
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
